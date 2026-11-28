@@ -8,3 +8,10 @@ minimumReleaseAgeExclude:
   - "@turbo/windows-64@2.11.12"
   - "@turbo/windows-arm64@2.11.12"
   - turbo@2.11.12
+
+packageExtensions:
+  # laravel-echo declares socket.io-client as a required peer, but the Reverb (Pusher-protocol) path never uses it.
+  laravel-echo@2.3.1:
+    peerDependenciesMeta:
+      socket.io-client:
+        optional: true

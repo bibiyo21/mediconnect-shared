@@ -1517,6 +1517,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/presence/me/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your day (increment 5.9-B, D-B): today's shifts and scheduled breaks at each active assignment, and whether a check-in would be allowed
+         *     now (advisory). Own doctor only; `date` may be sent but only today is served. Needs presence.check_in. `presence-read`
+         */
+        get: operations["presence.day"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/presence/check-out/preview": {
         parameters: {
             query?: never;
@@ -3164,6 +3184,37 @@ export interface components {
             effective_until: string | null;
             end_reason: string | null;
             requested_at: string;
+        };
+        /** DoctorDayResource */
+        DoctorDayResource: {
+            /** @description The market date the request was for, Y-m-d (today in the market zone). */
+            local_date: string;
+            /** @description The market zone. */
+            timezone: string;
+            /** @description One entry per ACTIVE assignment. */
+            locations: {
+                clinic_location_id: string;
+                location_name: string;
+                local_date: string;
+                timezone: string;
+                shifts: {
+                    starts_at: string;
+                    ends_at: string;
+                    /** @enum {string} */
+                    service_mode: "APPOINTMENT" | "WALK_IN" | "BOTH";
+                }[];
+                scheduled_breaks: {
+                    id: string;
+                    starts_at: string;
+                    ends_at: string;
+                }[];
+                check_in: {
+                    allowed: boolean;
+                    /** @enum {string} */
+                    reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours";
+                    opens_at?: string;
+                };
+            }[];
         };
         /**
          * DoctorDecisionRequest
@@ -8398,6 +8449,48 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "presence.day": {
+        parameters: {
+            query?: {
+                /** @description Optional. Only today (the market zone's date) is served in this version. */
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["DoctorDayResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
                 headers: {

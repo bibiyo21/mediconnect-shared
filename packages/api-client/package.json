@@ -10,6 +10,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./realtime": {
+      "types": "./dist/realtime.d.ts",
+      "default": "./dist/realtime.js"
+    },
+    "./realtime-events": {
+      "types": "./dist/generated/realtime-events.d.ts",
+      "default": "./dist/generated/realtime-events.js"
     }
   },
   "files": [
@@ -25,7 +33,9 @@
     "vitest": "5.1.0"
   },
   "dependencies": {
-    "openapi-fetch": "0.17.0"
+    "laravel-echo": "2.3.1",
+    "openapi-fetch": "0.17.0",
+    "pusher-js": "8.6.0"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"

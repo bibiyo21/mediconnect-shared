@@ -4,9 +4,12 @@
  *
  * - Web apps: cookies (credentials: 'include'); no token is ever stored in JS.
  * - Native apps: pass getAccessToken; tokens live in secure storage, not here.
+ * - Realtime (Reverb hints): import from '@mediconnect/api-client/realtime'. It is a subpath on purpose:
+ *   pusher-js needs native netinfo, so the root entry must stay free of it.
  */
 import createClient, { type Client } from 'openapi-fetch';
 import type { components, paths } from './generated/schema.js';
+import { readCookie } from './cookies.js';
 
 export type { components, paths };
 
@@ -52,14 +55,6 @@ export interface ApiClientOptions {
 }
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
-function readCookie(name: string): string | null {
-  if (typeof document === 'undefined') {
-    return null;
-  }
-  const match = document.cookie.split('; ').find((c) => c.startsWith(`${name}=`));
-  return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
-}
 
 /**
  * Fetches Sanctum's CSRF cookie for cookie (web) clients. baseUrl is the API

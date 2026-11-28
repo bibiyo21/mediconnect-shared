@@ -6,8 +6,8 @@
     "node": ">=24.3.0"
   },
   "scripts": {
-    "generate": "node scripts/generate-api.mjs",
-    "check:generated": "node scripts/generate-api.mjs && git diff --exit-code -- packages/api-client/src/generated",
+    "generate": "node scripts/generate-api.mjs && node scripts/generate-realtime.mjs",
+    "check:generated": "node scripts/generate-api.mjs && node scripts/generate-realtime.mjs && git diff --exit-code -- packages/api-client/src/generated && test -z \"$(git status --porcelain -- packages/api-client/src/generated)\"",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test"
