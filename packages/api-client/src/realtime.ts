@@ -52,6 +52,13 @@ export interface RealtimeClient {
     channel: string,
     events: readonly E[],
     onHint: (event: E, payload: RealtimeHintMap[E]) => void,
+    /**
+     * Optional. Fired once each time the server confirms this channel subscription (pusher:subscription_succeeded),
+     * again after every reconnect re-subscribes, and at once if the channel is already confirmed when this subscriber joins.
+     * That late call runs synchronously, inside subscribe(), before subscribe returns. If it throws, the subscribe is undone
+     * and the error is rethrown. A refused subscription never fires it; use onSubscriptionError for that.
+     */
+    onSubscribed?: () => void,
   ): () => void;
   /** The current socket state. */
   state(): RealtimeConnectionState;
@@ -185,20 +192,33 @@ export function createRealtime(options: RealtimeOptions): RealtimeClient {
 
   const echo = new Echo({ broadcaster: 'reverb', client: pusher, key: options.appKey, withoutInterceptors: true });
 
-  const subscriptionCounts = new Map<string, number>();
+  interface ChannelEntry {
+    count: number;
+    /** true while the server has confirmed the subscription and the socket has not dropped since. */
+    subscribed: boolean;
+    subscribedListeners: Set<() => void>;
+  }
+
+  const channels = new Map<string, ChannelEntry>();
   const stateListeners = new Set<(state: RealtimeConnectionState) => void>();
 
   const stateFromPusher = (current: string): RealtimeConnectionState => PUSHER_STATE_MAP[current] ?? 'disconnected';
 
   pusher.connection.bind('state_change', ({ current }: { current: string }) => {
     const state = stateFromPusher(current);
+    if (state !== 'connected') {
+      // Subscriptions are only confirmed again after the socket reconnects and pusher-js re-subscribes.
+      for (const entry of channels.values()) {
+        entry.subscribed = false;
+      }
+    }
     for (const listener of stateListeners) {
       listener(state);
     }
   });
 
   return {
-    subscribe(channel, events, onHint) {
+    subscribe(channel, events, onHint, onSubscribed) {
       for (const event of events) {
         if (!Object.hasOwn(REALTIME_EVENT_CHANNELS, event)) {
           throw new Error(`Unknown realtime event "${event}".`);
@@ -208,8 +228,37 @@ export function createRealtime(options: RealtimeOptions): RealtimeClient {
         }
       }
 
+      // Echo caches the channel by name, so one join serves both the first and later subscribers.
       const presence = echo.join(channel);
-      subscriptionCounts.set(channel, (subscriptionCounts.get(channel) ?? 0) + 1);
+      let current = channels.get(channel);
+      if (!current) {
+        const created: ChannelEntry = { count: 0, subscribed: false, subscribedListeners: new Set() };
+        current = created;
+        channels.set(channel, created);
+        // Bound once per entry, never per subscribe: each bind persists on the channel.
+        presence.subscribed(() => {
+          created.subscribed = true;
+          // Snapshot, then skip any listener whose unsubscribe ran earlier in this same fan-out.
+          // One throwing listener must not starve the others, so the first error is rethrown after all ran.
+          let failure: { error: unknown } | undefined;
+          for (const listener of [...created.subscribedListeners]) {
+            if (!created.subscribedListeners.has(listener)) continue;
+            try {
+              listener();
+            } catch (error) {
+              failure ??= { error };
+            }
+          }
+          if (failure) throw failure.error;
+        });
+      }
+      const entry = current;
+      entry.count += 1;
+
+      const subscribedListener = onSubscribed ? () => onSubscribed() : undefined;
+      if (subscribedListener) {
+        entry.subscribedListeners.add(subscribedListener);
+      }
 
       const handlers = events.map((event) => {
         const handler = (payload: unknown) => onHint(event, payload as RealtimeHintMap[typeof event]);
@@ -218,20 +267,39 @@ export function createRealtime(options: RealtimeOptions): RealtimeClient {
       });
 
       let done = false;
-      return () => {
+      const unsubscribe = () => {
         if (done) return;
         done = true;
         for (const { event, handler } of handlers) {
           presence.stopListening(`.${event}`, handler);
         }
-        const remaining = (subscriptionCounts.get(channel) ?? 1) - 1;
+        if (subscribedListener) {
+          entry.subscribedListeners.delete(subscribedListener);
+        }
+        const remaining = entry.count - 1;
         if (remaining <= 0) {
-          subscriptionCounts.delete(channel);
-          echo.leave(channel);
+          // Only remove the entry this closure created: after disconnect() a newer entry may share the name.
+          if (channels.get(channel) === entry) {
+            channels.delete(channel);
+            echo.leave(channel);
+          }
         } else {
-          subscriptionCounts.set(channel, remaining);
+          entry.count = remaining;
         }
       };
+
+      // Fired last, once the handlers and the unsubscribe are in place. If the callback throws, undo this
+      // subscribe first so the reference count does not leak, then rethrow.
+      if (subscribedListener && entry.subscribed) {
+        try {
+          subscribedListener();
+        } catch (error) {
+          unsubscribe();
+          throw error;
+        }
+      }
+
+      return unsubscribe;
     },
 
     state() {
@@ -248,7 +316,7 @@ export function createRealtime(options: RealtimeOptions): RealtimeClient {
 
     disconnect() {
       stateListeners.clear();
-      subscriptionCounts.clear();
+      channels.clear();
       echo.disconnect();
     },
   };
