@@ -3336,7 +3336,10 @@ export interface components {
             /** @description Why not: doctor_not_active, location_not_active, remote_registration_off, mobile_not_verified, queue_not_started, doctor_unavailable, doctor_checked_out, paused, closed, cutoff_passed, clinic_closed_today or no_walkin_hours_today. */
             remote_refusal_reason_code: string | null;
             /** @description The listed fee in minor units. Nothing is charged here. */
-            fee: string;
+            fee: {
+                amount: number;
+                currency: string;
+            };
             /** @description Present only when the app can register you now. No place in line: that would count the queue. */
             estimate: {
                 min_minutes: number | null;
