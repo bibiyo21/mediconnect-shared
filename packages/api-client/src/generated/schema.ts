@@ -3808,7 +3808,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -6763,7 +6763,10 @@ export interface operations {
     "appointments.propose": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -6788,6 +6791,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
             403: {
@@ -6800,6 +6812,15 @@ export interface operations {
             };
             /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code proposal_open, proposal_provider_only, reschedule_not_confirmed, reschedule_started, reschedule_other_service or reschedule_price_differs), SLOT_UNAVAILABLE (the time is taken, changed or too close to propose), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6825,7 +6846,10 @@ export interface operations {
     "appointments.acceptProposal": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
                 proposalId: string;
@@ -6847,6 +6871,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
             403: {
@@ -6859,6 +6892,15 @@ export interface operations {
             };
             /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code reschedule_patient_only, proposal_closed, reschedule_not_confirmed, reschedule_started, reschedule_other_service or reschedule_price_differs), SLOT_UNAVAILABLE (the proposed time can no longer be given), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6884,7 +6926,10 @@ export interface operations {
     "appointments.declineProposal": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
                 proposalId: string;
@@ -6906,6 +6951,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
             403: {
@@ -6918,6 +6972,15 @@ export interface operations {
             };
             /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code reschedule_patient_only or proposal_closed), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6943,7 +7006,10 @@ export interface operations {
     "appointments.withdrawProposal": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
                 proposalId: string;
@@ -6965,6 +7031,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
             403: {
@@ -6977,6 +7052,15 @@ export interface operations {
             };
             /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code proposal_provider_only or proposal_closed), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
