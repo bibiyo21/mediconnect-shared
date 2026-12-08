@@ -197,6 +197,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List refunds of one status (default REQUESTED), oldest first */
+        get: operations["adminRefunds.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/refunds/{refundId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a cancellation refund
+         * @description Needs a fresh step-up, a `reason` and an `Idempotency-Key`. Not for your own cancellation or money, or an appointment you or your clinic provide. The refund is then sent
+         *     to the payment provider; it is `SUCCEEDED` only when the provider says so.
+         */
+        post: operations["adminRefunds.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/refunds/{refundId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a cancellation refund. Final: no money moves. Same conditions as approving */
+        post: operations["adminRefunds.reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/search/overview": {
         parameters: {
             query?: never;
@@ -3580,6 +3635,13 @@ export interface components {
          */
         CredentialType: "PRC_ID" | "SPECIALTY_BOARD" | "DIPLOMA" | "OTHER";
         /**
+         * DecideRefundRequest
+         * @description Approve or reject: sensitive, so a reason is required (rbac-permissions.md §7). The patient never sees it.
+         */
+        DecideRefundRequest: {
+            reason: string;
+        };
+        /**
          * DependentRelationship
          * @description How the dependent is related to the guardian (from the guardian's side: "my CHILD").
          * @enum {string}
@@ -3741,7 +3803,7 @@ export interface components {
              * @description Stable machine-readable error code.
              * @enum {string}
              */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "MFA_REQUIRED" | "STEP_UP_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SLOT_UNAVAILABLE" | "INVALID_STATE_TRANSITION" | "CONCURRENT_MODIFICATION" | "IDEMPOTENCY_IN_PROGRESS" | "ACTIVE_CONSULTATION" | "QUEUE_CLOSED" | "QUEUE_FULL" | "QUEUE_NOT_STARTED" | "REGISTRATION_NOT_ALLOWED" | "CAPACITY_OVERRIDE_REQUIRED" | "ENTRY_ALREADY_LIVE" | "DAILY_LIMIT_REACHED" | "APPOINTMENT_WINDOW_PROTECTED" | "DOCTOR_NOT_AVAILABLE" | "ENTRY_ALREADY_CALLED" | "DOCTOR_ALREADY_CALLING" | "NOT_NEXT_IN_ORDER" | "RECALL_LIMIT_REACHED" | "QUEUE_EMPTY" | "LATE_RISK_ACK_REQUIRED" | "VALIDATION_FAILED" | "IDEMPOTENCY_KEY_REUSED" | "HMO_NOT_ACCEPTED" | "RECORD_FINALIZED" | "RATE_LIMITED" | "SERVER_ERROR" | "DEPENDENCY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "MFA_REQUIRED" | "STEP_UP_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SLOT_UNAVAILABLE" | "INVALID_STATE_TRANSITION" | "CONCURRENT_MODIFICATION" | "IDEMPOTENCY_IN_PROGRESS" | "IDEMPOTENCY_AUTHORITY_CHANGED" | "ACTIVE_CONSULTATION" | "QUEUE_CLOSED" | "QUEUE_FULL" | "QUEUE_NOT_STARTED" | "REGISTRATION_NOT_ALLOWED" | "CAPACITY_OVERRIDE_REQUIRED" | "ENTRY_ALREADY_LIVE" | "DAILY_LIMIT_REACHED" | "APPOINTMENT_WINDOW_PROTECTED" | "DOCTOR_NOT_AVAILABLE" | "ENTRY_ALREADY_CALLED" | "DOCTOR_ALREADY_CALLING" | "NOT_NEXT_IN_ORDER" | "RECALL_LIMIT_REACHED" | "QUEUE_EMPTY" | "LATE_RISK_ACK_REQUIRED" | "VALIDATION_FAILED" | "IDEMPOTENCY_KEY_REUSED" | "HMO_NOT_ACCEPTED" | "RECORD_FINALIZED" | "RATE_LIMITED" | "SERVER_ERROR" | "DEPENDENCY_UNAVAILABLE";
             /**
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
@@ -4191,6 +4253,45 @@ export interface components {
         /** RefreshRequest */
         RefreshRequest: {
             refresh_token: string;
+        };
+        /** RefundResource */
+        RefundResource: {
+            id: string;
+            payment_id: string;
+            appointment_id: string;
+            amount: {
+                amount: number;
+                currency: string;
+            };
+            /** @enum {string} */
+            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "SERVICE_ISSUE" | "ADMIN";
+            /** @enum {string} */
+            status: "REQUESTED" | "APPROVED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "REJECTED";
+            /** @description The account that made the cancellation. */
+            requested_by: string | null;
+            requested_at: string;
+            approved_by: string | null;
+            approved_at: string | null;
+            rejected_by: string | null;
+            rejected_at: string | null;
+            decision_note: string | null;
+            /** @description Set when the platform stopped by itself and a person must reconcile it. */
+            needs_review_at: string | null;
+            /** @description Codes and times of the cancelled booking; null when the booking is not cancelled. */
+            cancellation: {
+                /** @enum {string|null} */
+                cancelled_by: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
+                /** @enum {string|null} */
+                reason: "SCHEDULE_CONFLICT" | "NO_LONGER_NEEDED" | "BOOKED_BY_MISTAKE" | "DOCTOR_UNAVAILABLE" | "CLINIC_CLOSED" | "PATIENT_REQUEST" | "OTHER" | null;
+                cancelled_at: string | null;
+                starts_at: string;
+                /** @description The clinic's time zone, to show the times in. */
+                timezone: string;
+                /** @enum {string|null} */
+                refund_eligibility: "FULL" | "PARTIAL" | "NONE" | null;
+            } | null;
+            /** @description Whether you may approve or reject it now. */
+            can_decide: boolean;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -5451,6 +5552,220 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+        };
+    };
+    "adminRefunds.index": {
+        parameters: {
+            query?: {
+                status?: "REQUESTED" | "APPROVED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "REJECTED";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RefundResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminRefunds.approve": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRefundRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RefundResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks refunds.approve, or made the cancellation, receives the money, or provides the appointment as its doctor or clinic (maker-checker). IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such refund. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code already_decided, manual_only or payment_not_refundable) or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminRefunds.reject": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRefundRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RefundResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks refunds.approve, or made the cancellation, receives the money, or provides the appointment as its doctor or clinic (maker-checker). IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such refund. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code already_decided, manual_only or payment_not_refundable) or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "adminSearch.overview": {
