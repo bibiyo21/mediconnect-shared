@@ -1600,6 +1600,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/webhooks/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Payment provider webhook
+         * @description Called by the payment provider, not by apps. Authenticated by the provider's signature over the raw body.
+         */
+        post: operations["paymentWebhooks.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay for an appointment
+         * @description Needs an `Idempotency-Key`. For your own or your dependant's PENDING_PAYMENT appointment. The amount is the booked fee. The time is
+         *     held a little longer, once, while the payment is open. Send the payer to `next_action.url`, then poll the payment. Starting again
+         *     with the same method returns the open payment.
+         */
+        post: operations["payments.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of your payments. An unfinished payment is checked with the gateway first (not more often than every few seconds) */
+        get: operations["payments.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current payment of an appointment, for polling after the redirect. 404 when no payment was started */
+        get: operations["payments.forAppointment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/presence/me": {
         parameters: {
             query?: never;
@@ -3283,6 +3359,17 @@ export interface components {
             /** @enum {string} */
             status?: "ACTIVE" | "INACTIVE";
         };
+        /** CreatePaymentRequest */
+        CreatePaymentRequest: {
+            /** @enum {string} */
+            payable_type: "APPOINTMENT";
+            /**
+             * Format: uuid
+             * @description The appointment to pay for. The amount comes from it; any amount sent by a client is ignored.
+             */
+            payable_id: string;
+            method: components["schemas"]["PaymentMethod"];
+        };
         /** CreateScheduleExceptionRequest */
         CreateScheduleExceptionRequest: {
             /** Format: uuid */
@@ -3538,7 +3625,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -3707,6 +3794,45 @@ export interface components {
          * @enum {string}
          */
         PayerType: "SELF_PAY" | "HMO";
+        /**
+         * PaymentMethod
+         * @enum {string}
+         */
+        PaymentMethod: "GCASH" | "MAYA" | "CARD_VISA" | "CARD_MASTERCARD";
+        /** PaymentResource */
+        PaymentResource: {
+            id: string;
+            /** @constant */
+            payable_type: "APPOINTMENT";
+            payable_id: string;
+            /** @enum {string} */
+            method: "GCASH" | "MAYA" | "CARD_VISA" | "CARD_MASTERCARD";
+            amount: {
+                amount: number;
+                currency: string;
+            };
+            /** @enum {string} */
+            status: "INITIATED" | "PENDING" | "AUTHORIZED" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+            /** @enum {string} */
+            appointment_status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
+            expires_at: string;
+            paid_at: string | null;
+            /** @description Where to send the payer while the payment is open. Coming back from it proves nothing: poll the payment. */
+            next_action: {
+                /** @enum {string} */
+                type: "REDIRECT" | "DEEP_LINK" | "NONE";
+                url: string | null;
+            } | null;
+            refund: {
+                /** @enum {string} */
+                status: "REQUESTED" | "APPROVED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "REJECTED";
+                reason_code: string;
+                amount: {
+                    amount: number;
+                    currency: string;
+                };
+            } | null;
+        };
         /**
          * PresenceActionRequest
          * @description Base for presence writes. Fine-grained authorization (own presence, or presence.manage at the
@@ -8084,6 +8210,15 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description SLOT_UNAVAILABLE: the time is taken, held or no longer offered. CONCURRENT_MODIFICATION: someone is working on this time (retry with the same key: it is released). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9084,6 +9219,268 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "paymentWebhooks.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            received: boolean;
+                        };
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description UNAUTHENTICATED: the signature is missing, wrong or too old. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or disabled provider. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "payments.store": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: only the patient or an authorized guardian can pay. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code not_awaiting_payment, hold_expired or payment_in_progress), or CONCURRENT_MODIFICATION (retry with the same key: it is released). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE: online payment is not available. Retry with the same key. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "payments.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payments.view. Anyone but the payer gets 404. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such payment or appointment for this caller, or no payment was started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "payments.forAppointment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payments.view, or may see the appointment but is not its payer. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such payment or appointment for this caller, or no payment was started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
