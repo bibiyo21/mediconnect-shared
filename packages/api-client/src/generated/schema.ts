@@ -454,6 +454,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List appointments
+         * @description Your own and your dependants' by default; `as=doctor` for your own as a doctor; `as=clinic&clinic_id=` for the locations you work at.
+         *     Cursor pages of 20.
+         */
+        get: operations["appointments.index"];
+        put?: never;
+        /**
+         * Book an appointment from your hold
+         * @description Needs an `Idempotency-Key`. A priced appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free one is
+         *     CONFIRMED. `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
+         *     when the time was busy: retry with the same key.
+         */
+        post: operations["appointments.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One appointment, with its status history and the actions open to you */
+        get: operations["appointments.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an appointment
+         * @description Needs an `Idempotency-Key`. Records `refund_eligibility` from the rules in force at booking. `409 INVALID_STATE_TRANSITION` for an
+         *     appointment that can no longer be cancelled; a patient cannot cancel once it has started or they are checked in (reason_code
+         *     `patient_cancel_closed`).
+         */
+        post: operations["appointments.cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the patient has arrived (clinic or doctor, on the day). Needs an `Idempotency-Key` */
+        post: operations["appointments.checkIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a no-show (clinic or doctor), only after the late grace period. Needs an `Idempotency-Key` */
+        post: operations["appointments.noShow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -2543,6 +2643,115 @@ export interface components {
             last_login_at: string | null;
             created_at: string | null;
         };
+        /** AppointmentDetailResource */
+        AppointmentDetailResource: {
+            id: string;
+            reference_code: string;
+            /** @enum {string} */
+            status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
+            /** @enum {string} */
+            consultation_type: "IN_PERSON" | "ONLINE";
+            starts_at: string;
+            ends_at: string;
+            timezone: string;
+            patient: {
+                id: string;
+                first_name: string;
+                last_name: string;
+            };
+            doctor: {
+                id: string;
+                display_name: string;
+            };
+            location: {
+                id: string;
+                name: string;
+                clinic_id: string;
+                clinic_name: string;
+            } | null;
+            service: {
+                id: string;
+                name: string;
+            };
+            /** @enum {string} */
+            payer_type: "SELF_PAY" | "HMO";
+            /** @description Minor units, fixed by the server at booking. */
+            fee: {
+                amount: number;
+                currency: string;
+            };
+            /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
+            hold_expires_at: string | null;
+            /** @enum {string|null} */
+            cancelled_by_party: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
+            /** @description A reason code. */
+            cancellation_reason: string | null;
+            /** @enum {string|null} */
+            refund_eligibility: "FULL" | "PARTIAL" | "NONE" | null;
+            needs_rescheduling: boolean;
+            checked_in_at: string | null;
+            history: {
+                from_status: string | null;
+                to_status: string;
+                actor_type: string;
+                occurred_at: string;
+            }[];
+            allowed_actions: ("cancel" | "check_in" | "no_show")[];
+        };
+        /** AppointmentResource */
+        AppointmentResource: {
+            id: string;
+            reference_code: string;
+            /** @enum {string} */
+            status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
+            /** @enum {string} */
+            consultation_type: "IN_PERSON" | "ONLINE";
+            starts_at: string;
+            ends_at: string;
+            timezone: string;
+            patient: {
+                id: string;
+                first_name: string;
+                last_name: string;
+            };
+            doctor: {
+                id: string;
+                display_name: string;
+            };
+            location: {
+                id: string;
+                name: string;
+                clinic_id: string;
+                clinic_name: string;
+            } | null;
+            service: {
+                id: string;
+                name: string;
+            };
+            /** @enum {string} */
+            payer_type: "SELF_PAY" | "HMO";
+            /** @description Minor units, fixed by the server at booking. */
+            fee: {
+                amount: number;
+                currency: string;
+            };
+            /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
+            hold_expires_at: string | null;
+            /** @enum {string|null} */
+            cancelled_by_party: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
+            /** @description A reason code. */
+            cancellation_reason: string | null;
+            /** @enum {string|null} */
+            refund_eligibility: "FULL" | "PARTIAL" | "NONE" | null;
+            needs_rescheduling: boolean;
+            checked_in_at: string | null;
+        };
+        /**
+         * AppointmentStatus
+         * @description Appointment lifecycle (CLAUDE.md §10.2). Transitions: AppointmentStateMachine.
+         * @enum {string}
+         */
+        AppointmentStatus: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
         /**
          * AssignDoctorRequest
          * @description POST /clinics/{id}/doctors: invite a verified doctor to a location, found
@@ -2572,6 +2781,19 @@ export interface components {
             service_name: string;
             /** @description ONLINE or IN_PERSON. */
             consultation_type: string;
+        };
+        /** BookAppointmentRequest */
+        BookAppointmentRequest: {
+            /**
+             * Format: uuid
+             * @description Your own ACTIVE hold from POST /availability/holds. The patient, doctor, time and fee all come from it.
+             */
+            reservation_id: string;
+            /**
+             * @description Only self-pay can be booked for now.
+             * @enum {string}
+             */
+            payer_type: "SELF_PAY";
         };
         /**
          * BroadcastAuthRequest
@@ -2605,6 +2827,11 @@ export interface components {
         CallWalkInRequest: {
             override_reason_code?: components["schemas"]["PriorityReason"] | null;
         };
+        /** CancelAppointmentRequest */
+        CancelAppointmentRequest: {
+            /** @description Patients: SCHEDULE_CONFLICT, NO_LONGER_NEEDED, BOOKED_BY_MISTAKE, OTHER. Doctors: DOCTOR_UNAVAILABLE, CLINIC_CLOSED, OTHER. Clinic staff: the same and PATIENT_REQUEST. */
+            reason: components["schemas"]["CancellationReason"];
+        };
         /**
          * CancelWalkInRequest
          * @description POST /walk-ins/{id}/cancel
@@ -2618,6 +2845,12 @@ export interface components {
             /** @description Staff cancelling a guest's entry must confirm they told the patient in person. */
             patient_informed_in_person?: boolean;
         };
+        /**
+         * CancellationReason
+         * @description Why an appointment was cancelled. A code only: free text could carry clinical detail. The patient and the provider each have their own list. Only clinic staff may use PATIENT_REQUEST (a patient who phoned; refunds then follow the patient's rule), so a doctor cannot turn their own cancel into one.
+         * @enum {string}
+         */
+        CancellationReason: "SCHEDULE_CONFLICT" | "NO_LONGER_NEEDED" | "BOOKED_BY_MISTAKE" | "DOCTOR_UNAVAILABLE" | "CLINIC_CLOSED" | "PATIENT_REQUEST" | "OTHER";
         /**
          * CapacityMode
          * @description How a doctor's walk-in queue capacity at a location is decided (B9): from the schedule, or no cap with the cutoff only.
@@ -3305,7 +3538,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -5574,6 +5807,442 @@ export interface operations {
             403: components["responses"]["AuthorizationException"];
             404: components["responses"]["ModelNotFoundException"];
             422: components["responses"]["ValidationException"];
+        };
+    };
+    "appointments.index": {
+        parameters: {
+            query?: {
+                /** @description patient (default: yours and your dependants'), doctor (your own as a doctor) or clinic (needs clinic_id). */
+                as?: "patient" | "doctor" | "clinic";
+                clinic_id?: string;
+                clinic_location_id?: string;
+                status?: components["schemas"]["AppointmentStatus"];
+                /** @description Start time range (ISO 8601). */
+                from?: string;
+                to?: string;
+                /** @description asc (default: soonest first) or desc. */
+                order?: "asc" | "desc";
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"][];
+                        meta: string | {
+                            next_cursor: string | null;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.store": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookAppointmentRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such hold of yours. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SLOT_UNAVAILABLE: the hold ended or was already used, or the time was taken or changed. CONCURRENT_MODIFICATION: the time was busy (retry with the same key: it is released). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentDetailResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description An error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Error overview.
+                         * @example
+                         */
+                        message: string;
+                    };
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.cancel": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelAppointmentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION: the appointment can no longer be cancelled (reason_code patient_cancel_closed: a patient after the start or after check-in), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.checkIn": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (the appointment is not CONFIRMED; reason_code not_appointment_day on another day), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.noShow": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (the appointment is not CONFIRMED or CHECKED_IN; reason_code within_grace before the late grace ends), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "audit.auditLog": {
