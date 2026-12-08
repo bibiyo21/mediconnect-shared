@@ -2796,6 +2796,8 @@ export interface components {
                 occurred_at: string;
             }[];
             allowed_actions: ("cancel" | "reschedule" | "check_in" | "no_show")[];
+            /** @description The service mode this booking is for; a move must offer a time of the same mode. */
+            doctor_service_mode_id: string;
         };
         /** AppointmentResource */
         AppointmentResource: {
@@ -2880,6 +2882,8 @@ export interface components {
             service_name: string;
             /** @description ONLINE or IN_PERSON. */
             consultation_type: string;
+            /** @description The service mode the time belongs to; a move must match it exactly. */
+            doctor_service_mode_id: string;
         };
         /** BookAppointmentRequest */
         BookAppointmentRequest: {
