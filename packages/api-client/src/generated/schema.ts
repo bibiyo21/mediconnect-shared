@@ -4263,6 +4263,13 @@ export interface components {
                 amount: number;
                 currency: string;
             };
+            /** @description The amount the payment captured, in minor units, so the approver can check a partial refund against it. */
+            captured_amount: {
+                amount: number;
+                currency: string;
+            };
+            /** @description The booking's doctor-cancel percentage the refund applies (a doctor cancellation only); null otherwise. */
+            refund_percent: number | null;
             /** @enum {string} */
             reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "SERVICE_ISSUE" | "ADMIN";
             /** @enum {string} */
