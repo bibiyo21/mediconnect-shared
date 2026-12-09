@@ -3275,6 +3275,18 @@ export interface components {
             expected_refund_eligibility?: components["schemas"]["RefundEligibility"] | null;
         };
         /**
+         * CancelPayoutRequest
+         * @description Cancel releases the reserved money, so it must say which status the operator saw: a stale page cannot cancel a payout that has moved on.
+         */
+        CancelPayoutRequest: {
+            reason: string;
+            /**
+             * @description The payout status the caller last saw. Required. A different current status is refused with 409 `payout_status_changed` and nothing changes.
+             * @enum {string}
+             */
+            expected_status: "DRAFT" | "APPROVED" | "PAID" | "CANCELLED";
+        };
+        /**
          * CancelWalkInRequest
          * @description POST /walk-ins/{id}/cancel
          */
@@ -3833,10 +3845,15 @@ export interface components {
         CredentialType: "PRC_ID" | "SPECIALTY_BOARD" | "DIPLOMA" | "OTHER";
         /**
          * DecidePayoutRequest
-         * @description Approve or cancel: sensitive, so a reason is required (rbac-permissions.md §7).
+         * @description Approve: sensitive, so a reason is required (rbac-permissions.md §7). `expected_status` is optional here; cancel requires it (CancelPayoutRequest).
          */
         DecidePayoutRequest: {
             reason: string;
+            /**
+             * @description The payout status the caller last saw. A different current status is refused with 409 `payout_status_changed` and nothing changes.
+             * @enum {string|null}
+             */
+            expected_status?: "DRAFT" | "APPROVED" | "PAID" | "CANCELLED" | null;
         };
         /**
          * DecideRefundRequest
@@ -4073,6 +4090,11 @@ export interface components {
         MarkPayoutPaidRequest: {
             /** @description The bank's reference of the transfer made by hand. Letters, digits and . _ / -; kept in upper case; one reference per payout. */
             bank_reference: string;
+            /**
+             * @description The payout status the caller last saw. A different current status is refused with 409 `payout_status_changed` and nothing changes.
+             * @enum {string|null}
+             */
+            expected_status?: "DRAFT" | "APPROVED" | "PAID" | "CANCELLED" | null;
         };
         /** MarkUnavailableRequest */
         MarkUnavailableRequest: {
@@ -6363,7 +6385,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DecidePayoutRequest"];
+                "application/json": components["schemas"]["CancelPayoutRequest"];
             };
         };
         responses: {
