@@ -567,7 +567,8 @@ export interface paths {
          * @description Needs an `Idempotency-Key`. Records `refund_eligibility` from the rules in force at booking; a patient cancel before the start of an
          *     appointment flagged `needs_rescheduling` is `FULL` even after the free-cancel window. `409 INVALID_STATE_TRANSITION` for an
          *     appointment that can no longer be cancelled; a patient cannot cancel once it has started or they are checked in (reason_code
-         *     `patient_cancel_closed`).
+         *     `patient_cancel_closed`). Send `expected_refund_eligibility` to cancel only if the outcome is still the one shown; otherwise
+         *     reason_code `refund_changed` and nothing changes: read the appointment again, show the new outcome, and retry with a new key.
          */
         post: operations["appointments.cancel"];
         delete?: never;
@@ -2947,6 +2948,24 @@ export interface components {
                 expires_at: string;
                 free_cancel_until_if_accepted: string | null;
             } | null;
+            /**
+             * @description Single read (GET) only, absent on write answers. What cancelling now would give the patient or guardian; null for everyone
+             *     else and when `cancel` is not in `allowed_actions`. `refund_eligibility` is the policy entitlement (this patient preview is only
+             *     FULL or NONE), null when there is nothing to refund (free or unpaid). Word a refund only from `refund_request_amount`: what the
+             *     cancel would ask staff to refund from captured money, null when it would ask for nothing (also possible with FULL); staff still
+             *     decide it, no money moves by itself. `free_cancel_until` is when the answer changes: free up to and including the free-cancel
+             *     cutoff (past once NONE), or before the start while the appointment is flagged `needs_rescheduling`. Judged at the time of this
+             *     read: send `expected_refund_eligibility` with the cancel.
+             */
+            cancellation_preview?: {
+                /** @enum {string|null} */
+                refund_eligibility: "FULL" | "PARTIAL" | "NONE" | null;
+                refund_request_amount: {
+                    amount: number;
+                    currency: string;
+                } | null;
+                free_cancel_until: string | null;
+            } | null;
             /** @description The service mode this booking is for; a move must offer a time of the same mode. */
             doctor_service_mode_id: string;
         };
@@ -3087,6 +3106,7 @@ export interface components {
         CancelAppointmentRequest: {
             /** @description Patients: SCHEDULE_CONFLICT, NO_LONGER_NEEDED, BOOKED_BY_MISTAKE, OTHER. Doctors: DOCTOR_UNAVAILABLE, CLINIC_CLOSED, OTHER. Clinic staff: the same and PATIENT_REQUEST. */
             reason: components["schemas"]["CancellationReason"];
+            expected_refund_eligibility?: components["schemas"]["RefundEligibility"] | null;
         };
         /**
          * CancelWalkInRequest
@@ -3812,7 +3832,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -4258,6 +4278,12 @@ export interface components {
         RefreshRequest: {
             refresh_token: string;
         };
+        /**
+         * RefundEligibility
+         * @description What the booking policy allows to be refunded of money paid (D-22). It is a record, not a refund: no money moves in 6.1.
+         * @enum {string}
+         */
+        RefundEligibility: "FULL" | "PARTIAL" | "NONE";
         /** RefundResource */
         RefundResource: {
             id: string;
@@ -6657,7 +6683,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION: the appointment can no longer be cancelled (reason_code patient_cancel_closed: a patient after the start or after check-in), or CONCURRENT_MODIFICATION (retry). */
+            /** @description INVALID_STATE_TRANSITION: the appointment can no longer be cancelled (reason_code patient_cancel_closed: a patient after the start or after check-in), or the refund outcome differs from expected_refund_eligibility (reason_code refund_changed: nothing was cancelled; send a new Idempotency-Key), or CONCURRENT_MODIFICATION (retry). */
             409: {
                 headers: {
                     [name: string]: unknown;
