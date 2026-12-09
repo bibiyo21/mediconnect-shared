@@ -1694,6 +1694,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operational report
+         * @description Needs `reports.view`. Counts of bookings and money totals for a period of at most 92 Asia/Manila days. Platform roles see
+         *     everything; a doctor sees their own appointments; a clinic manager sees their clinic locations (no online bookings).
+         *     `money` is null without `payments.view` for that scope.
+         */
+        get: operations["reporting.operationalReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/otp": {
         parameters: {
             query?: never;
@@ -3995,6 +4017,54 @@ export interface components {
          * @enum {string}
          */
         OnboardingStatus: "REGISTERED" | "DOCUMENTS_SUBMITTED" | "UNDER_REVIEW" | "REJECTED" | "VERIFIED" | "ACTIVE";
+        /** OperationalReportResource */
+        OperationalReportResource: {
+            period: {
+                from: string;
+                to: string;
+                timezone: string;
+            };
+            /**
+             * @description `OWN`: only your own appointments as a doctor and those of your clinic locations.
+             * @enum {string}
+             */
+            scope: "GLOBAL" | "OWN";
+            /** @description Bookings made in the period, in their status now. */
+            bookings: {
+                total: number;
+                /** @description How many of them have been `CONFIRMED` at some time. */
+                reached_confirmed: number;
+                by_status: {
+                    PENDING_PAYMENT: number;
+                    PENDING_CONFIRMATION: number;
+                    CONFIRMED: number;
+                    CHECKED_IN: number;
+                    IN_PROGRESS: number;
+                    COMPLETED: number;
+                    CANCELLED: number;
+                    EXPIRED: number;
+                    NO_SHOW: number;
+                    INTERRUPTED: number;
+                };
+            };
+            /** @description Null means withheld (no `payments.view` for this scope), not zero. Amounts are integer minor units. */
+            money: {
+                /** @description Payments captured in the period, before refunds. */
+                captured: {
+                    currency: string;
+                    count: number;
+                    amount: number;
+                }[];
+                /** @description Refunds requested in the period, by their state now. */
+                refunds: {
+                    /** @enum {string} */
+                    status: "REQUESTED" | "APPROVED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "REJECTED";
+                    currency: string;
+                    count: number;
+                    amount: number;
+                }[];
+            } | null;
+        };
         /**
          * PayerType
          * @description Who the patient says will pay. HMO here is a claim, never a verified coverage (principle 12): until Phase 7A the entry holds only the card name as typed.
@@ -9934,6 +10004,49 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "reporting.operationalReport": {
+        parameters: {
+            query: {
+                /** @description First and last day of the period, both included, as Asia/Manila calendar days. At most 92 days. */
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["OperationalReportResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
