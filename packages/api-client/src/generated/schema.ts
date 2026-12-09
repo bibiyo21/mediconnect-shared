@@ -808,6 +808,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the visit completed (the treating doctor, or clinic staff of its location)
+         * @description Needs an `Idempotency-Key`. Only from CHECKED_IN or IN_PROGRESS; it sets COMPLETED once, tells the patient, and starts the doctor's payout
+         *     hold from this moment. Send `expected_status` (the status you last saw) to act only if it is still that. `409 INVALID_STATE_TRANSITION`
+         *     with reason_code `not_completable` (CONFIRMED, CANCELLED, NO_SHOW, COMPLETED and the rest; `errors.current_status` is the status now) or
+         *     `appointment_status_changed` (the expected status differs; nothing changed); `409 CONCURRENT_MODIFICATION`: retry with the same key.
+         *     404 when the caller has no standing at the appointment, 403 when they can see it but may not complete it.
+         */
+        post: operations["appointments.complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/appointments/{id}/no-show": {
         parameters: {
             query?: never;
@@ -2533,6 +2557,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/role-grant-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List requests, newest first. A pending request past its 72 hours is listed as EXPIRED */
+        get: operations["roleGrantRequests.index"];
+        put?: never;
+        /**
+         * Ask for a role to be granted
+         * @description Creates a PENDING request that expires after 72 hours. The role is not granted. Every other SUPER_ADMIN gets a generic notice. You cannot
+         *     ask for your own account; a second open request for the same account and role is refused with 409 `request_already_pending`.
+         */
+        post: operations["roleGrantRequests.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/role-grant-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One request */
+        get: operations["roleGrantRequests.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/role-grant-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a request and grant the role
+         * @description Must be a different SUPER_ADMIN from the requester (and not the grantee): otherwise 403. An expired request answers 409 `request_expired`.
+         *     The grantee gets a generic notice.
+         */
+        post: operations["roleGrantRequests.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/role-grant-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a request, with a reason. A different SUPER_ADMIN from the requester; the requester cancels instead */
+        post: operations["roleGrantRequests.reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/role-grant-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw your own request, with a reason */
+        post: operations["roleGrantRequests.cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/schedule-exceptions": {
         parameters: {
             query?: never;
@@ -3215,6 +3333,14 @@ export interface components {
          */
         AppointmentStatus: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
         /**
+         * ApproveRoleGrantRequest
+         * @description POST /admin/role-grant-requests/{id}/approve: an optional note for the audit log.
+         */
+        ApproveRoleGrantRequest: {
+            /** @description Why you approve. Optional; kept in the audit log. */
+            reason?: string | null;
+        };
+        /**
          * AssignDoctorRequest
          * @description POST /clinics/{id}/doctors: invite a verified doctor to a location, found
          *     by PRC licence number. The doctor must accept before the assignment counts.
@@ -3587,6 +3713,14 @@ export interface components {
                 action: components["schemas"]["CloseAction"];
             }[];
         };
+        /**
+         * CloseRoleGrantRequest
+         * @description POST /admin/role-grant-requests/{id}/reject and /cancel: the reason is required.
+         */
+        CloseRoleGrantRequest: {
+            /** @description Why the request is rejected or withdrawn. Kept in the audit log. */
+            reason: string;
+        };
         /** CommissionRuleResource */
         CommissionRuleResource: {
             id: string;
@@ -3609,6 +3743,13 @@ export interface components {
             reason: string;
             created_by: string;
             created_at: string | null;
+        };
+        /**
+         * CompleteAppointmentRequest
+         * @description Complete: an optional stale-screen guard. Whether the caller is this appointment's doctor or clinic is judged on the locked row.
+         */
+        CompleteAppointmentRequest: {
+            expected_status?: components["schemas"]["AppointmentStatus"] | null;
         };
         /**
          * ConfirmContactChangeRequest
@@ -3817,6 +3958,24 @@ export interface components {
             doctor_profile_id: string;
             /** @description Minor units (centavos). The server checks it against the withdrawable balance; it is never trusted. */
             amount: number;
+        };
+        /**
+         * CreateRoleGrantRequest
+         * @description POST /admin/role-grant-requests: who should get which role, and why.
+         */
+        CreateRoleGrantRequest: {
+            /**
+             * Format: uuid
+             * @description The account that should receive the role. Not your own.
+             */
+            user_id: string;
+            /**
+             * @description Only roles that need a second SUPER_ADMIN's approval: FINANCE_OFFICER.
+             * @enum {string}
+             */
+            role: "FINANCE_OFFICER";
+            /** @description Why this person needs the role. Shown to the approver and kept in the audit log. */
+            reason: string;
         };
         /** CreateScheduleExceptionRequest */
         CreateScheduleExceptionRequest: {
@@ -4902,6 +5061,36 @@ export interface components {
          * @enum {string}
          */
         Role: "SUPER_ADMIN" | "ADMIN" | "MEDICAL_ADMIN" | "DOCTOR" | "PATIENT" | "CLINIC_MANAGER" | "CLINIC_STAFF" | "FINANCE_OFFICER" | "SUPPORT_AGENT" | "MODERATOR";
+        /** RoleGrantRequestResource */
+        RoleGrantRequestResource: {
+            id: string;
+            /** @constant */
+            role: "FINANCE_OFFICER";
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
+            /** @description The account that gets the role if the request is approved. */
+            target: {
+                id: string;
+                email: string;
+            };
+            /** @description The person who made the request. */
+            requested_by: {
+                id: string;
+                email: string;
+            };
+            request_reason: string;
+            expires_at: string;
+            decided_by: string | null;
+            decided_at: string | null;
+            decision_reason: string | null;
+            created_at: string;
+            /** @description True when you are a different SUPER_ADMIN from the requester and the grantee and the request is still open. */
+            can_approve: boolean;
+            /** @description True when you are not the requester and the request is still open. */
+            can_reject: boolean;
+            /** @description True when you made the request and it is still open. */
+            can_cancel: boolean;
+        };
         /** ScheduleExceptionResource */
         ScheduleExceptionResource: {
             id: string;
@@ -8227,6 +8416,89 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.complete": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CompleteAppointmentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code not_completable: the appointment is not CHECKED_IN or IN_PROGRESS, including a repeat after it is COMPLETED; reason_code appointment_status_changed: expected_status differs; both carry errors.current_status), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
                 headers: {
@@ -13265,6 +13537,277 @@ export interface operations {
                     };
                 };
             };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "roleGrantRequests.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                /** @description A pending request whose 72 hours are up counts as EXPIRED. */
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RoleGrantRequestResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "roleGrantRequests.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoleGrantRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RoleGrantRequestResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The request was made. A different SUPER_ADMIN must approve it within 72 hours.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "roleGrantRequests.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RoleGrantRequestResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "roleGrantRequests.approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApproveRoleGrantRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RoleGrantRequestResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The role was granted.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "roleGrantRequests.reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseRoleGrantRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RoleGrantRequestResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The request was rejected.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "roleGrantRequests.cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseRoleGrantRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["RoleGrantRequestResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The request was cancelled.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
