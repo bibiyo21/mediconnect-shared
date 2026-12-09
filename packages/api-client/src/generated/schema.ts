@@ -37,6 +37,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/commission-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the platform commission rules, newest first, each marked ACTIVE, SCHEDULED or ENDED */
+        get: operations["adminCommissionRules.index"];
+        put?: never;
+        /**
+         * Schedule a new platform commission rate
+         * @description Needs `payments.commission.manage`, a fresh step-up and an `Idempotency-Key`. `bps` is 0 to 10000; above 3000 also send `confirm_high: true`.
+         *     `effective_from` must be at least 24 hours from now (never retroactive). Payments already captured keep the rate they were charged. The rule
+         *     it follows is ended where it starts; history is never edited. 409 `not_after_latest_rule` when a rule already starts at or after that time.
+         */
+        post: operations["adminCommissionRules.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/doctors": {
         parameters: {
             query?: never;
@@ -3564,6 +3587,29 @@ export interface components {
                 action: components["schemas"]["CloseAction"];
             }[];
         };
+        /** CommissionRuleResource */
+        CommissionRuleResource: {
+            id: string;
+            /** @constant */
+            scope_type: "PLATFORM";
+            /** @description The platform's share in basis points (100 = 1.00%). */
+            bps: number | null;
+            /** @description A fixed part per payment in minor units; null for every rule made through the API. */
+            fixed_amount: number | null;
+            currency: string;
+            /**
+             * @description Who carries the gateway fee. Informational: no fee is posted yet.
+             * @enum {string}
+             */
+            gateway_fee_bearer: "PLATFORM" | "DOCTOR" | "SHARED";
+            /** @enum {string} */
+            status: "ACTIVE" | "SCHEDULED" | "ENDED";
+            effective_from: string | null;
+            effective_until: string | null;
+            reason: string;
+            created_by: string;
+            created_at: string | null;
+        };
         /**
          * ConfirmContactChangeRequest
          * @description PUT /auth/contact: the new email or mobile and the token from POST /auth/otp/verify.
@@ -3664,6 +3710,23 @@ export interface components {
             default_duration_minutes?: number | null;
             /** @enum {string} */
             status?: "ACTIVE" | "INACTIVE";
+        };
+        /**
+         * CreateCommissionRuleRequest
+         * @description Change the platform commission rate. The permission and step-up run on the route; the lead time is checked again under lock in CommissionRuleAdmin.
+         */
+        CreateCommissionRuleRequest: {
+            /** @description The platform's share of each captured payment, in basis points (100 = 1.00%). A whole number from 0 to 10000. Above 3000 needs `confirm_high: true`. */
+            bps: number;
+            /**
+             * Format: date-time
+             * @description When the rate starts: an ISO 8601 time with an offset (`Z` or `+08:00`), at least 24 hours from now. Never applied backwards; payments already captured keep the rate they were charged.
+             */
+            effective_from: string;
+            /** @description Why the rate changes. Kept with the rule and in the audit log. */
+            reason: string;
+            /** @description Must be exactly `true` when `bps` is above 3000 (30.00%). */
+            confirm_high?: boolean;
         };
         /**
          * CreateDoctorServiceRequest
@@ -5641,6 +5704,97 @@ export interface operations {
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
             422: components["responses"]["ValidationException"];
+        };
+    };
+    "adminCommissionRules.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                /** @description Rules per page (default 25, at most 100). */
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: unknown[];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminCommissionRules.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommissionRuleRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["CommissionRuleResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "adminDoctors.index": {
