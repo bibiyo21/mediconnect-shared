@@ -2923,6 +2923,8 @@ export interface components {
             refund_eligibility: "FULL" | "PARTIAL" | "NONE" | null;
             needs_rescheduling: boolean;
             checked_in_at: string | null;
+            /** @description A new time the clinic or doctor proposed is open and not expired. The appointment has not moved; details are in `reschedule_proposal` of the single read. */
+            has_open_reschedule_proposal: boolean;
             history: {
                 from_status: string | null;
                 to_status: string;
@@ -2995,6 +2997,8 @@ export interface components {
             refund_eligibility: "FULL" | "PARTIAL" | "NONE" | null;
             needs_rescheduling: boolean;
             checked_in_at: string | null;
+            /** @description A new time the clinic or doctor proposed is open and not expired. The appointment has not moved; details are in `reschedule_proposal` of the single read. */
+            has_open_reschedule_proposal: boolean;
         };
         /**
          * AppointmentStatus
