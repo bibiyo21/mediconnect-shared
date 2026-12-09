@@ -1444,18 +1444,47 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The doctor's active payout account (last four digits only) and what can be paid now. Needs a global `payouts.view` */
+        /**
+         * The doctor's active payout account and what can be paid now. Needs a global `payouts.view`
+         * @description The account shows the bank, the holder's name and the last four digits only, with its verification status (`PENDING` until a second person
+         *     verifies it, then `VERIFIED`) and who set and who verified it.
+         */
         get: operations["doctorPayoutAccount.show"];
         /**
          * Set the doctor's payout account
          * @description Needs `payouts.process`, a fresh step-up, a `reason` and an `Idempotency-Key`. Replaces the active account (which is kept, retired). The
          *     number is stored encrypted and never returned; the same number cannot be active for two doctors. A new account blocks payouts for a
          *     while (`account_change_hold_hours`). Sending the same number with another holder name or method is a change too (a new account, a new
-         *     hold, an audit entry). Refused with 409 `open_payout` while an approved payout waits (it may already have been transferred to the
+         *     hold, an audit entry). The new account is `PENDING`: no payout can be made to it until a different finance user verifies it (see
+         *     `POST .../verify`), and the doctor is notified. Refused with 409 `open_payout` while an approved payout waits (it may already have been transferred to the
          *     current account), and with 403 for the doctor or a person who works with the doctor at a clinic.
          */
         put: operations["doctorPayoutAccount.update"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/doctors/{doctorProfileId}/payout-account/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify the doctor's payout account
+         * @description Needs `payouts.process`, a fresh step-up, a `reason`, an `Idempotency-Key` and the `account_id` you have just read. A different person
+         *     from whoever set the account, and not the doctor or anyone who works with the doctor at a clinic (403). If the account was changed since
+         *     you read it, nothing is verified (409 `payout_account_changed`), and that includes a replay of an earlier `Idempotency-Key` for an account that has since been changed: read the account again first. Verification cannot be undone: a later change is a new account that
+         *     starts `PENDING` again. The doctor is notified, in the app (with the last four digits) and by a push with generic text only. Verifying an already verified account changes nothing. The 24 hour change hold is separate:
+         *     an account is payable when it is verified and the hold has passed.
+         */
+        post: operations["doctorPayoutAccount.verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4258,7 +4287,18 @@ export interface components {
             masked_number: string;
             /** @enum {string} */
             status: "ACTIVE" | "RETIRED";
+            /**
+             * @description PENDING until a second person verifies it; nothing is paid to a PENDING account.
+             * @enum {string}
+             */
+            verification_status: "PENDING" | "VERIFIED";
+            /** @description The finance user who set this account. */
+            set_by: string;
             created_at: string;
+            /** @description The finance user who verified it. */
+            verified_by: string | null;
+            /** @description When it was verified. */
+            verified_at: string | null;
         };
         /** PayoutResource */
         PayoutResource: {
@@ -4281,6 +4321,8 @@ export interface components {
                 last4: string;
                 masked_number: string;
                 status: string;
+                /** @enum {string} */
+                verification_status: "PENDING" | "VERIFIED";
             } | null;
             created_by: string | null;
             created_at: string;
@@ -4312,7 +4354,12 @@ export interface components {
                 masked_number: string;
                 /** @enum {string} */
                 status: "ACTIVE" | "RETIRED";
+                /** @enum {string} */
+                verification_status: "PENDING" | "VERIFIED";
+                set_by: string;
                 created_at: string;
+                verified_by: string | null;
+                verified_at: string | null;
             } | null;
             /** @description What can be paid now: earnings of completed appointments past the hold, with no open refund, less what is already reserved. */
             withdrawable: {
@@ -5232,6 +5279,15 @@ export interface components {
             challenge_id: string;
             code: string;
         };
+        /**
+         * VerifyPayoutAccountRequest
+         * @description Verifying the account the person has just read: its id (so a later change is never verified by mistake) and a reason.
+         */
+        VerifyPayoutAccountRequest: {
+            /** Format: uuid */
+            account_id: string;
+            reason: string;
+        };
         /** WalkInEntryResource */
         WalkInEntryResource: {
             id: string;
@@ -5996,7 +6052,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving, or set the account they are verifying; or is the doctor being paid, or works with the doctor at a clinic. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6014,7 +6070,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code no_payout_account or payout_account_recent), or CONCURRENT_MODIFICATION (retry with the same key). */
+            /** @description INVALID_STATE_TRANSITION (reason_code no_payout_account, payout_account_unverified: no second person has verified the account yet, or payout_account_recent), or CONCURRENT_MODIFICATION (retry with the same key). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6152,7 +6208,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving, or set the account they are verifying; or is the doctor being paid, or works with the doctor at a clinic. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6170,7 +6226,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: not waiting for approval; payout_account_changed: cancel it and make a new one), or CONCURRENT_MODIFICATION (retry). */
+            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: not waiting for approval; payout_account_changed: cancel it and make a new one; payout_account_unverified: the account is not verified), or CONCURRENT_MODIFICATION (retry). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6243,7 +6299,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving, or set the account they are verifying; or is the doctor being paid, or works with the doctor at a clinic. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6261,7 +6317,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: not approved; payout_account_changed), or CONCURRENT_MODIFICATION (retry). */
+            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: not approved; payout_account_changed; payout_account_unverified), or CONCURRENT_MODIFICATION (retry). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6342,7 +6398,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving, or set the account they are verifying; or is the doctor being paid, or works with the doctor at a clinic. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9925,7 +9981,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving, or set the account they are verifying; or is the doctor being paid, or works with the doctor at a clinic. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9943,7 +9999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description CONCURRENT_MODIFICATION (retry with the same key). */
+            /** @description INVALID_STATE_TRANSITION (reason_code open_payout: an approved payout waits to be paid), or CONCURRENT_MODIFICATION (retry with the same key). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9953,6 +10009,105 @@ export interface operations {
                 };
             };
             /** @description VALIDATION_FAILED; errors.account_number with reason_code account_in_use when the number is active for another doctor. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "doctorPayoutAccount.verify": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                doctorProfileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyPayoutAccountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutAccountResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHENTICATED, or STEP_UP_REQUIRED: a fresh step-up is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving, or set the account they are verifying; or is the doctor being paid, or works with the doctor at a clinic. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code no_payout_account; payout_account_changed: the account was changed since you read it, so read it again), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_FAILED (account_id, reason). */
             422: {
                 headers: {
                     [name: string]: unknown;
