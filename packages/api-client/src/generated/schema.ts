@@ -10075,16 +10075,13 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationException"];
-            /** @description Too many requests */
+            /** @description RATE_LIMITED: too many attempts. Either the per-IP limit, or the destination is paused after too many wrong codes ("Too many attempts, try again later"; the same whether or not an account exists). Try again later; a new code will not help while paused. */
             429: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** @description Error overview. */
-                        message: string;
-                    };
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
