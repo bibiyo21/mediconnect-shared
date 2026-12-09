@@ -2568,9 +2568,10 @@ export interface paths {
         get: operations["roleGrantRequests.index"];
         put?: never;
         /**
-         * Ask for a role to be granted
-         * @description Creates a PENDING request that expires after 72 hours. The role is not granted. Every other SUPER_ADMIN gets a generic notice. You cannot
-         *     ask for your own account; a second open request for the same account and role is refused with 409 `request_already_pending`.
+         * Ask for a role to be granted or (SUPER_ADMIN only) removed
+         * @description Creates a PENDING request that expires after 72 hours. Nothing changes yet. Every other active SUPER_ADMIN gets a generic notice. You cannot
+         *     ask for your own account; a second open request for the same account and role is refused with 409 `request_already_pending`. A grant that
+         *     would give one account SUPER_ADMIN and FINANCE_OFFICER (or ADMIN with SUPER_ADMIN) is refused with 422.
          */
         post: operations["roleGrantRequests.store"];
         delete?: never;
@@ -2606,9 +2607,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve a request and grant the role
+         * Approve a request: the role is granted (or removed) now
          * @description Must be a different SUPER_ADMIN from the requester (and not the grantee): otherwise 403. An expired request answers 409 `request_expired`.
-         *     The grantee gets a generic notice.
+         *     The grantee and every active SUPER_ADMIN get a generic notice.
          */
         post: operations["roleGrantRequests.approve"];
         delete?: never;
@@ -3961,7 +3962,7 @@ export interface components {
         };
         /**
          * CreateRoleGrantRequest
-         * @description POST /admin/role-grant-requests: who should get which role, and why.
+         * @description POST /admin/role-grant-requests: whose role should change, which role, grant or revoke, and why.
          */
         CreateRoleGrantRequest: {
             /**
@@ -3970,10 +3971,15 @@ export interface components {
              */
             user_id: string;
             /**
-             * @description Only roles that need a second SUPER_ADMIN's approval: FINANCE_OFFICER.
+             * @description Only roles that need a second SUPER_ADMIN's approval: FINANCE_OFFICER or SUPER_ADMIN.
              * @enum {string}
              */
-            role: "FINANCE_OFFICER";
+            role: "SUPER_ADMIN" | "FINANCE_OFFICER";
+            /**
+             * @description GRANT (default) gives the role on approval; REVOKE removes it and is only for SUPER_ADMIN.
+             * @enum {string}
+             */
+            action?: "GRANT" | "REVOKE";
             /** @description Why this person needs the role. Shown to the approver and kept in the audit log. */
             reason: string;
         };
@@ -5064,11 +5070,16 @@ export interface components {
         /** RoleGrantRequestResource */
         RoleGrantRequestResource: {
             id: string;
-            /** @constant */
-            role: "FINANCE_OFFICER";
+            /** @enum {string} */
+            role: "FINANCE_OFFICER" | "SUPER_ADMIN";
+            /**
+             * @description GRANT gives the role on approval; REVOKE removes it (SUPER_ADMIN only).
+             * @enum {string}
+             */
+            action: "GRANT" | "REVOKE";
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
-            /** @description The account that gets the role if the request is approved. */
+            /** @description The account whose role changes if the request is approved. */
             target: {
                 id: string;
                 email: string;
@@ -13710,7 +13721,7 @@ export interface operations {
                         data: components["schemas"]["RoleGrantRequestResource"];
                         meta: string;
                         /** @constant */
-                        message: "The role was granted.";
+                        message: "The request was approved and the role was changed.";
                     };
                 };
             };
