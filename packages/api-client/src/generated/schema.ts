@@ -4448,17 +4448,19 @@ export interface components {
                 verified_by: string | null;
                 verified_at: string | null;
             } | null;
-            /** @description What can be paid now: earnings of completed appointments past the hold, with no open refund, less what is already reserved. */
+            /** @description What can be paid now, past the hold and with no open refund, less what is already reserved. `completed` is earnings of completed appointments; `kept` is money the doctor keeps from a cancelled appointment (no refund, or the remainder after a partial one) or a no-show. `amount` is their sum. */
             withdrawable: {
                 amount: number;
                 currency: string;
+                completed: number;
+                kept: number;
             };
             /** @description The smallest payout. */
             minimum_amount: {
                 amount: number;
                 currency: string;
             };
-            /** @description Days after an appointment is completed before its money can be paid out. */
+            /** @description Days after an appointment is completed, cancelled or marked no-show before its money can be paid out. */
             hold_days_after_completion: number;
             /** @description Hours after the destination account is set or changed during which no payout can be made. */
             account_change_hold_hours: number;
