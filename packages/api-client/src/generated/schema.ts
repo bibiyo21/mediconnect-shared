@@ -5757,7 +5757,10 @@ export interface operations {
     "adminCommissionRules.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5780,8 +5783,26 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description INVALID_STATE_TRANSITION (reason_code not_after_latest_rule, overlaps_rule or no_platform_rule), or CONCURRENT_MODIFICATION (retry with the same key: it is released). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -6725,7 +6746,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code already_decided, manual_only or payment_not_refundable) or CONCURRENT_MODIFICATION (retry). */
+            /** @description INVALID_STATE_TRANSITION (reason_code already_decided, manual_only, payment_not_refundable or doctor_already_paid: the doctor may already be inside a payout, so Finance handles it by hand) or CONCURRENT_MODIFICATION (retry). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6808,7 +6829,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code already_decided, manual_only or payment_not_refundable) or CONCURRENT_MODIFICATION (retry). */
+            /** @description INVALID_STATE_TRANSITION (reason_code already_decided, manual_only, payment_not_refundable or doctor_already_paid: the doctor may already be inside a payout, so Finance handles it by hand) or CONCURRENT_MODIFICATION (retry). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10358,7 +10379,10 @@ export interface operations {
     "holds.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10386,6 +10410,15 @@ export interface operations {
                         meta: string;
                         message: null;
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
