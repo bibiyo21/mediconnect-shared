@@ -4232,13 +4232,14 @@ export interface components {
                     INTERRUPTED: number;
                 };
             };
-            /** @description Null means withheld (no `payments.view` for this scope), not zero. Amounts are integer minor units. */
+            /** @description Null means withheld (no `payments.view` for this scope), not zero. `amount` is integer minor units (D-18); `formatted` is the display string from the shared Money object. */
             money: {
                 /** @description Payments captured in the period, before refunds. */
                 captured: {
                     currency: string;
                     count: number;
                     amount: number;
+                    formatted: string;
                 }[];
                 /** @description Refunds requested in the period, by their state now. */
                 refunds: {
@@ -4247,6 +4248,7 @@ export interface components {
                     currency: string;
                     count: number;
                     amount: number;
+                    formatted: string;
                 }[];
             } | null;
         };
