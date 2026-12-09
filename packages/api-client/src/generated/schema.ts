@@ -197,6 +197,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List payouts, newest first. A doctor gets only their own */
+        get: operations["adminPayouts.index"];
+        put?: never;
+        /**
+         * Create a payout
+         * @description Needs `payouts.process`, a fresh step-up and an `Idempotency-Key`. The amount (minor units) must be at least the minimum payout and no
+         *     more than the doctor's withdrawable balance. It is reserved at once, so it cannot be spent twice. Another person must approve it.
+         */
+        post: operations["adminPayouts.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/payouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One payout. Another doctor's payout, or one outside your scope, is 404 */
+        get: operations["adminPayouts.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/payouts/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a payout. A different person from its creator, with a `reason`. Moves no money */
+        post: operations["adminPayouts.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/payouts/{id}/mark-paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the bank transfer was made by hand, with the bank's reference. Final */
+        post: operations["adminPayouts.markPaid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/payouts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a payout that is not yet paid, with a `reason`. The reserved amount returns to the doctor's balance */
+        post: operations["adminPayouts.cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/refunds": {
         parameters: {
             query?: never;
@@ -1342,6 +1432,31 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["device.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/doctors/{doctorProfileId}/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The doctor's active payout account (last four digits only) and what can be paid now. Needs a global `payouts.view` */
+        get: operations["doctorPayoutAccount.show"];
+        /**
+         * Set the doctor's payout account
+         * @description Needs `payouts.process`, a fresh step-up, a `reason` and an `Idempotency-Key`. Replaces the active account (which is kept, retired). The
+         *     number is stored encrypted and never returned; the same number cannot be active for two doctors. A new account blocks payouts for a
+         *     while (`account_change_hold_hours`). Sending the same number with another holder name or method is a change too (a new account, a new
+         *     hold, an audit entry). Refused with 409 `open_payout` while an approved payout waits (it may already have been transferred to the
+         *     current account), and with 403 for the doctor or a person who works with the doctor at a clinic.
+         */
+        put: operations["doctorPayoutAccount.update"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3592,6 +3707,13 @@ export interface components {
             payable_id: string;
             method: components["schemas"]["PaymentMethod"];
         };
+        /** CreatePayoutRequest */
+        CreatePayoutRequest: {
+            /** Format: uuid */
+            doctor_profile_id: string;
+            /** @description Minor units (centavos). The server checks it against the withdrawable balance; it is never trusted. */
+            amount: number;
+        };
         /** CreateScheduleExceptionRequest */
         CreateScheduleExceptionRequest: {
             /** Format: uuid */
@@ -3680,6 +3802,13 @@ export interface components {
          * @enum {string}
          */
         CredentialType: "PRC_ID" | "SPECIALTY_BOARD" | "DIPLOMA" | "OTHER";
+        /**
+         * DecidePayoutRequest
+         * @description Approve or cancel: sensitive, so a reason is required (rbac-permissions.md §7).
+         */
+        DecidePayoutRequest: {
+            reason: string;
+        };
         /**
          * DecideRefundRequest
          * @description Approve or reject: sensitive, so a reason is required (rbac-permissions.md §7). The patient never sees it.
@@ -3911,6 +4040,11 @@ export interface components {
                 app_version?: string | null;
             } | null;
         };
+        /** MarkPayoutPaidRequest */
+        MarkPayoutPaidRequest: {
+            /** @description The bank's reference of the transfer made by hand. Letters, digits and . _ / -; kept in upper case; one reference per payout. */
+            bank_reference: string;
+        };
         /** MarkUnavailableRequest */
         MarkUnavailableRequest: {
             /**
@@ -4109,6 +4243,91 @@ export interface components {
                     currency: string;
                 };
             } | null;
+        };
+        /** PayoutAccountResource */
+        PayoutAccountResource: {
+            id: string;
+            doctor_profile_id: string;
+            /** @enum {string} */
+            method: "BANK" | "EWALLET";
+            bank_code: string;
+            account_name: string;
+            /** @description The last four digits only, for example `1234`. */
+            last4: string;
+            /** @description Display form, for example `•••• 1234`. */
+            masked_number: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "RETIRED";
+            created_at: string;
+        };
+        /** PayoutResource */
+        PayoutResource: {
+            id: string;
+            doctor_profile_id: string;
+            doctor_name: string | null;
+            amount: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description DRAFT is waiting for a second person to approve. PROCESSING and FAILED are reserved for a future gateway rail.
+             * @enum {string}
+             */
+            status: "DRAFT" | "APPROVED" | "PROCESSING" | "PAID" | "FAILED" | "CANCELLED";
+            account: {
+                method: string;
+                bank_code: string;
+                account_name: string;
+                last4: string;
+                masked_number: string;
+                status: string;
+            } | null;
+            created_by: string | null;
+            created_at: string;
+            approved_by: string | null;
+            approved_at: string | null;
+            /** @description Why it was approved; finance roles only. */
+            approval_note: string | null;
+            paid_at: string | null;
+            /** @description The bank's reference of the transfer. */
+            bank_reference: string | null;
+            cancelled_at: string | null;
+            /** @description Why it was cancelled; finance roles only. */
+            cancel_reason: string | null;
+            /** @description Whether the caller may approve it now (a different person from its creator, and not the payee). */
+            can_approve: boolean;
+        };
+        /** PayoutSummaryResource */
+        PayoutSummaryResource: {
+            doctor_profile_id: string;
+            /** @description The active destination, or null when none is set. */
+            account: {
+                id: string;
+                doctor_profile_id: string;
+                /** @enum {string} */
+                method: "BANK" | "EWALLET";
+                bank_code: string;
+                account_name: string;
+                last4: string;
+                masked_number: string;
+                /** @enum {string} */
+                status: "ACTIVE" | "RETIRED";
+                created_at: string;
+            } | null;
+            /** @description What can be paid now: earnings of completed appointments past the hold, with no open refund, less what is already reserved. */
+            withdrawable: {
+                amount: number;
+                currency: string;
+            };
+            /** @description The smallest payout. */
+            minimum_amount: {
+                amount: number;
+                currency: string;
+            };
+            /** @description Days after an appointment is completed before its money can be paid out. */
+            hold_days_after_completion: number;
+            /** @description Hours after the destination account is set or changed during which no payout can be made. */
+            account_change_hold_hours: number;
         };
         /**
          * PresenceActionRequest
@@ -4656,6 +4875,18 @@ export interface components {
             service_mode: string | null;
             service_mode_id: string | null;
             effective_from: string | null;
+        };
+        /**
+         * SetPayoutAccountRequest
+         * @description The doctor's payout destination. Digits only after spaces and dashes are dropped; the number is never echoed back.
+         */
+        SetPayoutAccountRequest: {
+            /** @enum {string} */
+            method: "BANK" | "EWALLET";
+            bank_code: string;
+            account_name: string;
+            account_number: string;
+            reason: string;
         };
         /** SetServiceModeRequest */
         SetServiceModeRequest: {
@@ -5659,6 +5890,498 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+        };
+    };
+    "adminPayouts.index": {
+        parameters: {
+            query?: {
+                status?: "DRAFT" | "APPROVED" | "PROCESSING" | "PAID" | "FAILED" | "CANCELLED";
+                doctor_profile_id?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payouts.view, or holds it only at a scope with nothing to show (a clinic manager). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminPayouts.store": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePayoutRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHENTICATED, or STEP_UP_REQUIRED: a fresh step-up is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code no_payout_account or payout_account_recent), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_FAILED; errors.amount with reason_code below_minimum or exceeds_withdrawable (the amount is checked against the ledger under lock). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminPayouts.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payouts.view. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such payout, or it belongs to another doctor (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminPayouts.approve": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecidePayoutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHENTICATED, or STEP_UP_REQUIRED: a fresh step-up is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such payout. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: not waiting for approval; payout_account_changed: cancel it and make a new one), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminPayouts.markPaid": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkPayoutPaidRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHENTICATED, or STEP_UP_REQUIRED: a fresh step-up is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such payout. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: not approved; payout_account_changed), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_FAILED; errors.bank_reference with reason_code reference_in_use when the reference is on another payout. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminPayouts.cancel": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecidePayoutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHENTICATED, or STEP_UP_REQUIRED: a fresh step-up is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such payout. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code invalid_state: already paid or cancelled), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "adminRefunds.index": {
@@ -9094,6 +9817,162 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+        };
+    };
+    "doctorPayoutAccount.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doctorProfileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutSummaryResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payouts.view at global scope (a doctor has no access to the account in this version). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "doctorPayoutAccount.update": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                doctorProfileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPayoutAccountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutAccountResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHENTICATED, or STEP_UP_REQUIRED: a fresh step-up is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN: the caller lacks payouts.process; or, maker-checker, created the payout they are approving; or is the doctor being paid. IDEMPOTENCY_AUTHORITY_CHANGED: a replayed key, but your access changed; the first request may have succeeded, so read the current state. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_FAILED; errors.account_number with reason_code account_in_use when the number is active for another doctor. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "platform.health": {
