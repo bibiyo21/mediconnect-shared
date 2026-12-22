@@ -110,12 +110,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   return client;
 }
 
+let makeKey: () => string = () => globalThis.crypto.randomUUID();
+
+/**
+ * For engines without Web Crypto (Hermes, on phones): the app supplies a maker of random UUIDs once, at start-up.
+ * It must be a secure generator. Never one built on Math.random.
+ */
+export function setIdempotencyKeyMaker(maker: () => string): void {
+  makeKey = maker;
+}
+
 /**
  * A new Idempotency-Key for a critical write. Create one per user action and
  * reuse it for every retry of that same action (api-specification.md §1.4).
  */
 export function newIdempotencyKey(): string {
-  return globalThis.crypto.randomUUID();
+  return makeKey();
 }
 
 /** The envelope's `data` type, distributed over responses that are unions of envelopes. */

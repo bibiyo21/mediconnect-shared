@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, createApiClient, ensureCsrfCookie, newIdempotencyKey, unwrap } from './index.js';
+import { ApiError, createApiClient, ensureCsrfCookie, newIdempotencyKey, setIdempotencyKeyMaker, unwrap } from './index.js';
 
 function fakeFetch(status: number, body: unknown, seen: Request[] = []): typeof fetch {
   return async (input) => {
@@ -58,6 +58,12 @@ describe('newIdempotencyKey', () => {
     const a = newIdempotencyKey();
     expect(a).toMatch(/^[0-9a-f-]{36}$/);
     expect(newIdempotencyKey()).not.toBe(a);
+  });
+
+  it('uses the maker the app supplies (engines without Web Crypto)', () => {
+    setIdempotencyKeyMaker(() => 'from-the-app');
+    expect(newIdempotencyKey()).toBe('from-the-app');
+    setIdempotencyKeyMaker(() => globalThis.crypto.randomUUID());
   });
 });
 
