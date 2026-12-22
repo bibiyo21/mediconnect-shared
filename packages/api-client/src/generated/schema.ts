@@ -3430,6 +3430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hmos/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in variant: the same suggestions, plus the caller's own HMO names still waiting for review (never anybody else's).
+         *     A pending name is not an organization and promises no accreditation
+         */
+        get: operations["search.hmosSignedIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -5250,6 +5270,7 @@ export interface components {
             submission: {
                 id: string;
                 submitted_name: string;
+                status: string;
                 pending_review: boolean;
             } | null;
             plan: {
@@ -17500,6 +17521,60 @@ export interface operations {
                     };
                 };
             };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "search.hmosSignedIn": {
+        parameters: {
+            query?: {
+                /** @description Part of a name, legal name or alias. */
+                q?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            hmos: components["schemas"]["HmoSuggestionResource"][];
+                            pending_submissions: {
+                                id: string;
+                                submitted_name: string;
+                            }[];
+                        };
+                        meta: string | {
+                            found: number;
+                            next_cursor: string | null;
+                            took_ms: number;
+                            cache_hit: boolean;
+                            degraded: boolean;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
