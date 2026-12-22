@@ -5,6 +5,58 @@
  */
 
 export interface paths {
+    "/doctors/{doctorId}/accepted-hmos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public: verified, current acceptance only, per location (D-29) */
+        get: operations["acceptedHmos.index"];
+        put?: never;
+        /** Submit an acceptance for verification. It is not public until verified. Needs an `Idempotency-Key` */
+        post: operations["acceptedHmos.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/doctors/{doctorId}/accepted-hmos/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All rows with `verification_status`: the doctor sees theirs, a clinic manager those of their locations (`hmos.manage_accreditation`) */
+        get: operations["acceptedHmos.records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/doctors/{doctorId}/accepted-hmos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop accepting. The row is kept as EXPIRED */
+        delete: operations["acceptedHmos.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/account/deletion-request": {
         parameters: {
             query?: never;
@@ -15,6 +67,140 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["authentication.accountDeletion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/acceptances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Acceptance waiting for review (or `status`) */
+        get: operations["adminAccreditationReview.acceptances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/accreditations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accreditations waiting for review (or `status`) */
+        get: operations["adminAccreditationReview.accreditations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/accreditations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminAccreditationReview.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/accreditations/{id}/documents/{documentId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a clean document. Audited */
+        get: operations["adminAccreditationReview.file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/acceptances/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 403 `conflict_of_interest`, 409 `acceptance_already_decided`. Needs an `Idempotency-Key` */
+        post: operations["adminAccreditationReview.verifyAcceptance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/accreditations/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 409 `documents_required` without a clean document */
+        post: operations["adminAccreditationReview.verifyAccreditation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/acceptances/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Also withdraws a verified one */
+        post: operations["adminAccreditationReview.rejectAcceptance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmo-reviews/accreditations/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminAccreditationReview.rejectAccreditation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -256,6 +442,74 @@ export interface paths {
          */
         post: operations["hmo.adminHmoMerge"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/{id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every plan of an organization, whatever its status */
+        get: operations["adminHmoPlans.index"];
+        put?: never;
+        /** Add a plan. 409 `plan_code_conflict`, `hmo_merged` */
+        post: operations["adminHmoPlans.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/{id}/plans/{planId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change, verify or reject a plan */
+        patch: operations["adminHmoPlans.update"];
+        trace?: never;
+    };
+    "/admin/hmos/{id}/plans/{planId}/benefits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a benefit; you are recorded as its verifier */
+        post: operations["adminHmoPlans.addBenefit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/{id}/plans/{planId}/benefits/{benefitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["adminHmoPlans.removeBenefit"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1107,6 +1361,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clinics/{clinicId}/accredited-hmos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public: verified, current accreditations only (D-29) */
+        get: operations["clinicAccreditations.published"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinicId}/locations/{locationId}/hmo-accreditations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["clinicAccreditations.index"];
+        put?: never;
+        /** Submit for verification, then upload its documents. Needs an `Idempotency-Key` */
+        post: operations["clinicAccreditations.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinicId}/locations/{locationId}/hmo-accreditations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["clinicAccreditations.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinicId}/locations/{locationId}/hmo-accreditations/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a document to a pending accreditation. It is scanned before anyone can read it */
+        post: operations["clinicAccreditations.upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clinics/{clinicId}/doctor-assignments": {
         parameters: {
             query?: never;
@@ -1762,6 +2083,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hmos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verified organizations, A to Z */
+        get: operations["hmo.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hmos/{id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The verified, current plans of a verified organization */
+        get: operations["hmo.plans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hmos/{id}": {
         parameters: {
             query?: never;
@@ -1816,6 +2171,7 @@ export interface paths {
          * @description A name that matches one verified organization exactly is not stored: the response is 200 with `outcome: MATCHED` and the organization.
          *     Otherwise it becomes a submission (201), or joins the open one with the same normalized key (200, `created: false`); `candidates` are
          *     suggestions to confirm. A pending submission is never shown as an accredited HMO. Needs an `Idempotency-Key`.
+         *     409 `open_submission_limit` or `daily_submission_limit` past the per-account limits.
          */
         post: operations["hmoSubmissions.store"];
         delete?: never;
@@ -1854,6 +2210,45 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/patients/me/hmo-memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved cards, newest first. Removed cards are not listed */
+        get: operations["memberships.index"];
+        put?: never;
+        /**
+         * Save a card. Needs an `Idempotency-Key`. 409 `membership_exists`, `membership_limit`, `hmo_merged`, `submission_already_decided`;
+         *     422 `hmo_not_verified`, `plan_not_found`
+         */
+        post: operations["memberships.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/patients/me/hmo-memberships/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a card. It is retired, not deleted: past bookings keep their reference */
+        delete: operations["memberships.destroy"];
+        options?: never;
+        head?: never;
+        /** Correct a card. Any change returns it to UNVERIFIED */
+        patch: operations["memberships.update"];
         trace?: never;
     };
     "/auth/mfa/totp/setup": {
@@ -3307,6 +3702,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptanceResource */
+        AcceptanceResource: {
+            id: string;
+            doctor_id: string;
+            hmo: {
+                id: string;
+                name: string;
+            };
+            plan: {
+                id: string;
+                name: string;
+            } | null;
+            clinic_location_id: string | null;
+            consultation_type: string;
+            loa_required: boolean | null;
+            effective_from: string;
+            effective_until: string | null;
+            expired: boolean;
+            verification_status: string;
+            review_note: string | null;
+        };
         /**
          * AccountDeletionRequest
          * @description POST /auth/account/deletion-request: the current password confirms it is the account holder.
@@ -3330,6 +3746,55 @@ export interface components {
                 middle_name: string | null;
                 last_name: string;
             } | null;
+        };
+        /** AccreditationDocumentResource */
+        AccreditationDocumentResource: {
+            id: string;
+            document_type: string;
+            scan_status: string;
+            approved: boolean;
+        };
+        /** AccreditationEventResource */
+        AccreditationEventResource: {
+            from: string | null;
+            to: string;
+            actor_id: string | null;
+            reason: string | null;
+            occurred_at: string;
+        };
+        /** AccreditationResource */
+        AccreditationResource: {
+            id: string;
+            clinic_id: string;
+            hmo: {
+                id: string;
+                name: string;
+            };
+            clinic_location_id: string;
+            accreditation_reference: string | null;
+            effective_from: string;
+            effective_until: string | null;
+            verification_status: string;
+            documents: components["schemas"]["AccreditationDocumentResource"][];
+            history?: components["schemas"]["AccreditationEventResource"][];
+        };
+        /** AccreditedHmoResource */
+        AccreditedHmoResource: {
+            hmo: {
+                id: string;
+                name: string;
+            };
+            clinic_location_id: string;
+        };
+        /** AddBenefitRequest */
+        AddBenefitRequest: {
+            benefit_type: string;
+            description: string;
+            /** @description Centavos, with `currency`. */
+            limit_amount?: number | null;
+            currency?: string | null;
+            limit_count?: number | null;
+            source_reference: string;
         };
         /** AddHmoAliasRequest */
         AddHmoAliasRequest: {
@@ -4629,6 +5094,32 @@ export interface components {
             reviewed_at: string | null;
             created_at: string;
         };
+        /** HmoPlanBenefitResource */
+        HmoPlanBenefitResource: {
+            id: string;
+            benefit_type: string;
+            description: string;
+            limit_amount: number | null;
+            currency: string | null;
+            limit_count: number | null;
+        };
+        /** HmoPlanResource */
+        HmoPlanResource: {
+            id: string;
+            hmo_id: string;
+            name: string;
+            code: string | null;
+            category: string | null;
+            coverage_type: string | null;
+            effective_from: string | null;
+            effective_until: string | null;
+            consultation_limit: number | null;
+            copay_rule: string | null;
+            loa_required: boolean | null;
+            eligibility_notes: string | null;
+            verification_status: string;
+            benefits: components["schemas"]["HmoPlanBenefitResource"][];
+        };
         /** HmoResource */
         HmoResource: {
             id: string;
@@ -4723,6 +5214,34 @@ export interface components {
         MatchHmoRequest: {
             /** @description The HMO name as the person typed it. */
             input: string;
+        };
+        /** MembershipResource */
+        MembershipResource: {
+            id: string;
+            patient_profile_id: string;
+            hmo: {
+                id: string;
+                name: string;
+                listed: boolean;
+            } | null;
+            submission: {
+                id: string;
+                submitted_name: string;
+                pending_review: boolean;
+            } | null;
+            plan: {
+                id: string;
+                name: string;
+            } | null;
+            membership_number_masked: string | "••••";
+            member_name: string;
+            relationship_to_principal: string;
+            principal_member_id: string;
+            valid_from: string | null;
+            valid_until: string | null;
+            expired: boolean;
+            verification_status: string;
+            coverage_requires_manual_confirmation: boolean;
         };
         /** MergeHmoRequest */
         MergeHmoRequest: {
@@ -5088,6 +5607,20 @@ export interface components {
              */
             slot_id: string;
         };
+        /** PublicAcceptedHmoResource */
+        PublicAcceptedHmoResource: {
+            hmo: {
+                id: string;
+                name: string;
+            };
+            plan: {
+                id: string;
+                name: string;
+            } | null;
+            clinic_location_id: string | null;
+            consultation_type: string;
+            loa_required: boolean | null;
+        };
         /** PublicClinicDetailResource */
         PublicClinicDetailResource: {
             id: string;
@@ -5407,6 +5940,13 @@ export interface components {
             more_documents?: boolean;
         };
         /**
+         * RejectRequest
+         * @description Refuse or withdraw, with the reason.
+         */
+        RejectRequest: {
+            note: string;
+        };
+        /**
          * ReplaceHoursRequest
          * @description PUT /clinics/{id}/locations/{locationId}/operating-hours: the complete weekly set.
          */
@@ -5512,6 +6052,31 @@ export interface components {
             can_reject: boolean;
             /** @description True when you made the request and it is still open. */
             can_cancel: boolean;
+        };
+        /**
+         * SavePlanRequest
+         * @description Create (POST, `plan_name` required) or change (PATCH) a plan. Only what a source states.
+         */
+        SavePlanRequest: {
+            plan_name: string;
+            plan_code?: string | null;
+            /** @enum {string|null} */
+            plan_category?: "CORPORATE" | "INDIVIDUAL" | null;
+            coverage_type?: string | null;
+            /** Format: date */
+            effective_from?: string | null;
+            /** Format: date */
+            effective_until?: string | null;
+            consultation_limit?: number | null;
+            copay_rule?: string | null;
+            loa_required?: boolean | null;
+            eligibility_notes?: string | null;
+            /**
+             * @description VERIFIED (needs `source_reference`) is the only status patients see.
+             * @enum {string}
+             */
+            verification_status?: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
+            source_reference?: string | null;
         };
         /** ScheduleExceptionResource */
         ScheduleExceptionResource: {
@@ -5692,6 +6257,44 @@ export interface components {
             confirm_licensed: "yes" | "on" | "1" | 1 | "true" | true;
         };
         /**
+         * StoreAcceptanceRequest
+         * @description A doctor HMO acceptance to be verified.
+         */
+        StoreAcceptanceRequest: {
+            /** Format: uuid */
+            hmo_id: string;
+            /**
+             * Format: uuid
+             * @description Null or absent means every plan.
+             */
+            hmo_plan_id?: string | null;
+            /** @enum {string} */
+            consultation_type: "ONLINE" | "IN_PERSON";
+            /**
+             * Format: uuid
+             * @description Required for IN_PERSON, forbidden for ONLINE.
+             */
+            clinic_location_id?: string | null;
+            /** Format: date */
+            effective_from: string;
+            /** Format: date */
+            effective_until?: string | null;
+            loa_required?: boolean | null;
+        };
+        /**
+         * StoreAccreditationRequest
+         * @description A clinic location accreditation to be verified.
+         */
+        StoreAccreditationRequest: {
+            /** Format: uuid */
+            hmo_id: string;
+            accreditation_reference?: string | null;
+            /** Format: date */
+            effective_from: string;
+            /** Format: date */
+            effective_until?: string | null;
+        };
+        /**
          * StoreDependentRequest
          * @description POST /patients/me/dependents.
          */
@@ -5713,6 +6316,37 @@ export interface components {
              * @enum {string}
              */
             guardian_attestation_version: "draft-2026-11";
+        };
+        /** StoreMembershipRequest */
+        StoreMembershipRequest: {
+            /**
+             * Format: uuid
+             * @description Your own patient profile or an authorized dependent's.
+             */
+            patient_profile_id: string;
+            /**
+             * Format: uuid
+             * @description A verified organization. Give this or `hmo_submission_id`, not both.
+             */
+            hmo_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Your own open submission, while the organization is under review.
+             */
+            hmo_submission_id?: string | null;
+            /** Format: uuid */
+            hmo_plan_id?: string | null;
+            /** @description 4 to 40 letters or digits; spaces and hyphens are ignored. Never returned in full. */
+            membership_number: string;
+            member_name: string;
+            /** Format: uuid */
+            principal_member_id?: string | null;
+            /** @enum {string|null} */
+            relationship_to_principal?: "SELF" | "SPOUSE" | "CHILD" | "PARENT" | "OTHER" | null;
+            /** Format: date */
+            valid_from?: string | null;
+            /** Format: date */
+            valid_until?: string | null;
         };
         /** SubmitHmoRequest */
         SubmitHmoRequest: {
@@ -5823,6 +6457,27 @@ export interface components {
             hospital_name?: string | null;
             /** @enum {string} */
             status?: "ACTIVE" | "INACTIVE";
+        };
+        /**
+         * UpdateMembershipRequest
+         * @description Only the keys sent change. The patient and the organization cannot: remove the card and add another.
+         */
+        UpdateMembershipRequest: {
+            patient_profile_id?: string;
+            hmo_id?: string;
+            hmo_submission_id?: string;
+            /** Format: uuid */
+            hmo_plan_id?: string | null;
+            membership_number?: string;
+            member_name?: string;
+            /** Format: uuid */
+            principal_member_id?: string | null;
+            /** @enum {string|null} */
+            relationship_to_principal?: "SELF" | "SPOUSE" | "CHILD" | "PARENT" | "OTHER" | null;
+            /** Format: date */
+            valid_from?: string | null;
+            /** Format: date */
+            valid_until?: string | null;
         };
         /**
          * UpdateMyDoctorProfileRequest
@@ -5973,6 +6628,19 @@ export interface components {
             auto_checkout_grace_minutes?: number;
         };
         /**
+         * UploadAccreditationDocumentRequest
+         * @description multipart/form-data.
+         */
+        UploadAccreditationDocumentRequest: {
+            /** @enum {string} */
+            document_type: "ACCREDITATION_LETTER" | "AGREEMENT" | "OTHER";
+            /**
+             * Format: binary
+             * @description PDF, JPEG or PNG, checked by content as well as extension.
+             */
+            file: string;
+        };
+        /**
          * UploadCredentialRequest
          * @description POST /doctors/me/credentials (multipart/form-data).
          */
@@ -6012,6 +6680,13 @@ export interface components {
             /** Format: uuid */
             account_id: string;
             reason: string;
+        };
+        /**
+         * VerifyRequest
+         * @description Approve what was submitted.
+         */
+        VerifyRequest: {
+            note?: string | null;
         };
         /** WalkInEntryResource */
         WalkInEntryResource: {
@@ -6231,6 +6906,169 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "acceptedHmos.index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doctorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PublicAcceptedHmoResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "acceptedHmos.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doctorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreAcceptanceRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AcceptanceResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The acceptance was submitted for verification.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "acceptedHmos.records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doctorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AcceptanceResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "acceptedHmos.destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doctorId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The acceptance was ended.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "authentication.accountDeletion": {
         parameters: {
             query?: never;
@@ -6257,6 +7095,355 @@ export interface operations {
                         meta: string;
                         /** @constant */
                         message: "Your account is scheduled for deletion. Sign in before then to keep it.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.acceptances": {
+        parameters: {
+            query?: {
+                status?: "SELF_REPORTED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AcceptanceResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.accreditations": {
+        parameters: {
+            query?: {
+                status?: "SELF_REPORTED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "Transfer-Encoding": "chunked";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.verifyAcceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VerifyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AcceptanceResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The acceptance was verified.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.verifyAccreditation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VerifyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The accreditation was verified.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.rejectAcceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AcceptanceResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The acceptance was rejected.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminAccreditationReview.rejectAccreditation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The accreditation was rejected.";
                     };
                 };
             };
@@ -6876,6 +8063,224 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoPlans.index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoPlanResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoPlans.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePlanRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoPlanResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The plan was added.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoPlans.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePlanRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoPlanResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The plan was updated.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoPlans.addBenefit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddBenefitRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoPlanResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The benefit was added.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoPlans.removeBenefit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                planId: string;
+                benefitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The benefit was removed.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
             /** @description Too many requests */
             429: {
                 headers: {
@@ -9873,6 +11278,219 @@ export interface operations {
             };
         };
     };
+    "clinicAccreditations.published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditedHmoResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicAccreditations.index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinicId: string;
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicAccreditations.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinicId: string;
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreAccreditationRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The accreditation was submitted for verification.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicAccreditations.destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinicId: string;
+                locationId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The accreditation was ended.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicAccreditations.upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinicId: string;
+                locationId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadAccreditationDocumentRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AccreditationResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The document was uploaded.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "clinicDoctorAssignments.index": {
         parameters: {
             query?: never;
@@ -11703,6 +13321,95 @@ export interface operations {
             404: components["responses"]["ModelNotFoundException"];
         };
     };
+    "hmo.index": {
+        parameters: {
+            query?: {
+                /** @description Part of a name. */
+                q?: string;
+                /** @description `plans` adds each organization's verified plans. */
+                include?: "plans";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: unknown[];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "hmo.plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoPlanResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "hmo.show": {
         parameters: {
             query?: never;
@@ -11728,7 +13435,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
-            404: components["responses"]["ModelNotFoundException"];
             /** @description Too many requests */
             429: {
                 headers: {
@@ -11996,6 +13702,181 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+        };
+    };
+    "memberships.index": {
+        parameters: {
+            query?: {
+                patient_profile_id?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MembershipResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "memberships.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreMembershipRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MembershipResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The card was saved.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "memberships.destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The card was removed.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "memberships.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateMembershipRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MembershipResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The card was updated.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "mfa.setup": {
