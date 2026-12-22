@@ -1084,9 +1084,10 @@ export interface paths {
         put?: never;
         /**
          * Book an appointment from your hold
-         * @description Needs an `Idempotency-Key`. A priced appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free one is
-         *     CONFIRMED. An HMO appointment is PENDING_CONFIRMATION: the clinic has to confirm coverage (`coverage` on the single read), nothing
-         *     is charged, and the time is released at `hold_expires_at` if there is no confirmation. 422 when the card, the doctor or the clinic
+         * @description Needs an `Idempotency-Key`. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
+         *     one is CONFIRMED. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
+         *     before or at the visit, and no answer cancels the visit. 422 when the account or patient has too many upcoming HMO appointments, or
+         *     when the card, the doctor or the clinic
          *     cannot be used for this visit. `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
          *     when the time was busy: retry with the same key.
          */
@@ -1951,8 +1952,8 @@ export interface paths {
         head?: never;
         /**
          * Record the answer of a coverage check
-         * @description Needs an `Idempotency-Key`. VERIFIED confirms a PENDING_CONFIRMATION appointment. REJECTED and UNAVAILABLE charge nothing: the patient
-         *     is told and may consent to pay. `409` with a reason_code when it was already answered, the visit no longer waits, or the card was
+         * @description Needs an `Idempotency-Key`. No answer changes the appointment. REJECTED and UNAVAILABLE charge nothing: the patient is told and may
+         *     consent to pay or cancel. It can be answered until the visit ends. `409` with a reason_code when it was already answered, the visit no longer waits, or the card was
          *     removed; `403 conflict_of_interest` for your own or your dependant's coverage.
          */
         patch: operations["coverageChecks.update"];
@@ -1969,9 +1970,9 @@ export interface paths {
         put?: never;
         /**
          * Consent to pay yourself after coverage failed
-         * @description Needs an `Idempotency-Key`. Only for your own or your dependant's appointment whose check is REJECTED or UNAVAILABLE and still held.
-         *     The appointment becomes a self-pay PENDING_PAYMENT one (CONFIRMED if the fee is zero) with a new payment hold; nothing is charged
-         *     until you pay it with POST /payments. `409 fee_changed` when the accepted fee is not the booked one.
+         * @description Needs an `Idempotency-Key`. Only for your own or your dependant's appointment whose check is REJECTED or UNAVAILABLE and not ended.
+         *     Only the consent is recorded: the visit stays as it is and the fee is settled at the clinic. `409 fee_changed` when the accepted fee
+         *     is not the booked one.
          */
         post: operations["coverageChecks.selfPayConsent"];
         delete?: never;
@@ -4136,9 +4137,8 @@ export interface components {
                 free_cancel_until: string | null;
             } | null;
             /**
-             * @description The HMO coverage check of this booking, else null. Coverage is confirmed by the clinic, never implied by choosing an HMO.
-             *     REJECTED or UNAVAILABLE on a PENDING_CONFIRMATION appointment: nothing is charged; the patient may consent to pay the `fee`
-             *     (POST /hmos/coverage-checks/{id}/self-pay-consent) before `decide_by`. It stays after a change to self-pay.
+             * @description HMO only. A visit is confirmed whatever coverage says. When the status is REJECTED or UNAVAILABLE the patient may consent to
+             *     pay (POST /hmos/coverage-checks/{id}/self-pay-consent) or cancel.
              */
             coverage: {
                 id: string;
@@ -4146,7 +4146,7 @@ export interface components {
                 status: "NOT_CHECKED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED" | "UNAVAILABLE";
                 loa_required: boolean | null;
                 checked_at: string | null;
-                decide_by: string | null;
+                self_pay_consented: boolean;
             } | null;
             /** @description The service mode this booking is for; a move must offer a time of the same mode. */
             doctor_service_mode_id: string;
@@ -4739,7 +4739,8 @@ export interface components {
             membership_number_masked: string | null;
             loa_required: boolean | null;
             checked_at: string | null;
-            decide_by: string | null;
+            /** @description The patient agreed to pay the fee themselves. */
+            self_pay_consented: boolean;
             created_at: string;
         };
         /**
@@ -5221,7 +5222,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -6914,6 +6915,11 @@ export interface components {
                 label: "Patient says HMO: not verified";
                 card_name_text: string | null;
             } | null;
+            /** @description The clinic's answer for a saved HMO card, with the organization's name; null without one. */
+            coverage: {
+                status: string;
+                hmo_name: string | null;
+            } | null;
             /** @description Staff estimate with the basis codes. Minutes appear for the next waiting entries only. */
             estimate: {
                 position: number;
@@ -7001,6 +7007,11 @@ export interface components {
                 may_not_be_served_today: boolean | null;
                 /** @enum {string} */
                 wait_status: "NOT_AVAILABLE_YET" | "ESTIMATED" | "UNKNOWN";
+            } | null;
+            /** @description The clinic's answer for a saved HMO card (PENDING, VERIFIED, REJECTED, UNAVAILABLE, EXPIRED); null without one. */
+            coverage: {
+                status: string;
+                hmo_name: string | null;
             } | null;
         };
         /** WalkInPolicyResource */
@@ -13039,6 +13050,24 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such check, or no authority at its location. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code coverage_already_decided, coverage_closed, membership_retired, membership_not_valid_on_date, membership_pending_organization, hmo_not_accepted or clinic_not_accredited), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -13086,6 +13115,24 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such check, or it is not yours or your dependant's. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code coverage_not_failed, coverage_closed or fee_changed), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14182,6 +14229,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description NOT_FOUND: not your or your dependant's live card. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code membership_in_use: number, name, plan and dates are fixed while a visit's coverage is being checked or was confirmed; membership_exists), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
