@@ -1952,7 +1952,8 @@ export interface paths {
         head?: never;
         /**
          * Record the answer of a coverage check
-         * @description Needs an `Idempotency-Key`. No answer changes the appointment. REJECTED and UNAVAILABLE charge nothing: the patient is told and may
+         * @description Needs an `Idempotency-Key`. An appointment check needs `expected_starts_at` (422 without it); `409 visit_moved` when the visit is no
+         *     longer at that time: read the list again. No answer changes the appointment. REJECTED and UNAVAILABLE charge nothing: the patient is told and may
          *     consent to pay or cancel. It can be answered until the visit ends. `409` with a reason_code when it was already answered, the visit no longer waits, or the card was
          *     removed; `403 conflict_of_interest` for your own or your dependant's coverage.
          */
@@ -5031,6 +5032,11 @@ export interface components {
              * @enum {string}
              */
             status: "VERIFIED" | "REJECTED" | "UNAVAILABLE";
+            /**
+             * Format: date-time
+             * @description Required for an appointment check: `appointment.starts_at` as listed, so an answer for a visit that moved is refused.
+             */
+            expected_starts_at?: string | null;
             /** @description The HMO's approval (LOA) reference. Stored encrypted, never returned. */
             loa_reference?: string | null;
             /** @description Administrative note, no health information. Stored encrypted, never returned. */
@@ -13059,7 +13065,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code coverage_already_decided, coverage_closed, membership_retired, membership_not_valid_on_date, membership_pending_organization, hmo_not_accepted or clinic_not_accredited), or CONCURRENT_MODIFICATION (retry with the same key). */
+            /** @description INVALID_STATE_TRANSITION (reason_code coverage_already_decided, coverage_closed, visit_moved, membership_retired, membership_not_valid_on_date, membership_pending_organization, hmo_not_accepted or clinic_not_accredited), or CONCURRENT_MODIFICATION (retry with the same key). */
             409: {
                 headers: {
                     [name: string]: unknown;
