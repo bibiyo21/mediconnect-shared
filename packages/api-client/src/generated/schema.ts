@@ -542,7 +542,8 @@ export interface paths {
          * Merge this organization (the source) into `destination_hmo_id`
          * @description One transaction under row locks: aliases, plans, services, memberships, acceptance, accreditations and submissions move to the
          *     destination; the source stays as a MERGED row with a redirect, and the history records who and why. `moved_counts` lists rows moved; a
-         *     `skipped_*` count is a row that would have duplicated one at the destination and stays reachable through the redirect. 409 when either
+         *     `skipped_*` count is a row that would have duplicated one at the destination and stays reachable through the redirect;
+         *     a `replaced_*` count is a destination row that was ended because the source held the same one verified, or verified for longer. 409 when either
          *     organization is already merged (`source_already_merged`), the destination is not active, or two plans share a code (`plan_code_conflict`).
          */
         post: operations["hmo.adminHmoMerge"];
@@ -1192,8 +1193,9 @@ export interface paths {
          * @description Needs an `Idempotency-Key`. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
          *     one is CONFIRMED. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
          *     before or at the visit, and no answer cancels the visit. 422 when the account or patient has too many upcoming HMO appointments, or
-         *     when the card, the doctor or the clinic
-         *     cannot be used for this visit. `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
+         *     when the card, the doctor or the clinic cannot be used for this visit (reason_code `membership_not_found`, `membership_retired`,
+         *     `membership_pending_organization`, `membership_not_valid_on_date`, `hmo_not_accepted`, `clinic_not_accredited`, or `hmo_not_on_register`:
+         *     the regulator's register does not list the HMO). `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
          *     when the time was busy: retry with the same key.
          */
         post: operations["appointments.store"];
@@ -1258,7 +1260,8 @@ export interface paths {
          * @description Needs an `Idempotency-Key` and your new hold from POST /availability/holds. The patient or guardian only; a CONFIRMED appointment
          *     before its start; the same doctor, service and fee, so no money moves. A paid appointment can be moved only while it could still
          *     be cancelled for free, or while it is flagged `needs_rescheduling`; the move clears the flag, and the new time follows the normal
-         *     rules. Any refusal leaves the appointment as it was.
+         *     rules. An HMO visit is never refused over its HMO: it stays CONFIRMED and coverage goes back to PENDING for the clinic, or stays as
+         *     it was once the patient agreed to pay. Any refusal leaves the appointment as it was.
          */
         post: operations["appointments.reschedule"];
         delete?: never;
@@ -2318,6 +2321,7 @@ export interface paths {
          * @description `outcome` is `EXACT` (levels 1 to 3 found one verified organization), `CANDIDATES` (suggestions to confirm: bands `STRONG` 0.90 and up,
          *     `POSSIBLE` 0.75 to 0.89, `WEAK` 0.50 to 0.74) or `NO_MATCH` (level 5: submit it as a new HMO for review). Only active, verified organizations
          *     are returned; an unverified one is never offered as accredited. Nothing is saved.
+         *     `regulator_not_listed`: the regulator's register does not list it, so show a warning; it cannot be used for a new visit.
          */
         post: operations["hmo.hmoMatch"];
         delete?: never;
@@ -3920,6 +3924,7 @@ export interface components {
             hmo: {
                 id: string;
                 name: string;
+                regulator_not_listed: boolean;
             };
             plan: {
                 id: string;
@@ -3982,6 +3987,7 @@ export interface components {
             hmo: {
                 id: string;
                 name: string;
+                regulator_not_listed: boolean;
             };
             clinic_location_id: string;
             accreditation_reference: string | null;
@@ -3998,6 +4004,7 @@ export interface components {
             hmo: {
                 id: string;
                 name: string;
+                regulator_not_listed: boolean;
             };
             clinic_location_id: string;
         };
@@ -5348,7 +5355,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -5452,6 +5459,8 @@ export interface components {
             id: string;
             name: string;
             organization_type: string;
+            /** @description True when the regulator's register does not list this organization: show a warning. It cannot be used for a new visit (`hmo_not_on_register`). */
+            regulator_not_listed: boolean;
             redirected_from: string;
         };
         /** HmoSubmissionResource */
@@ -5470,6 +5479,8 @@ export interface components {
             id: string;
             name: string;
             organization_type: string;
+            /** @description True when the regulator's register does not list this organization: show a warning. It cannot be used for a new visit (`hmo_not_on_register`). @var bool */
+            regulator_not_listed: string;
         };
         /** JoinPreviewResource */
         JoinPreviewResource: {
@@ -5556,6 +5567,7 @@ export interface components {
                 id: string;
                 name: string;
                 listed: boolean;
+                regulator_not_listed: boolean;
             } | null;
             submission: {
                 id: string;
@@ -5946,6 +5958,7 @@ export interface components {
             hmo: {
                 id: string;
                 name: string;
+                regulator_not_listed: boolean;
             };
             plan: {
                 id: string;
@@ -7302,6 +7315,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description NOT_FOUND: no active doctor with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -7358,6 +7380,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor or organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code doctor_not_verified, acceptance_exists, open_acceptance_limit or hmo_merged), DAILY_LIMIT_REACHED (reason_code daily_acceptance_limit), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -7398,6 +7447,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -7439,6 +7506,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such doctor or acceptance. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code acceptance_closed), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -7530,6 +7624,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -7577,6 +7680,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -7617,6 +7729,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such accreditation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -7653,6 +7783,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such document. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code document_not_available: it has not passed the malware scan). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -7709,6 +7866,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. reason_code conflict_of_interest: you submitted it, or it concerns you or your clinic. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such acceptance. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code acceptance_already_decided or hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -7766,6 +7950,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. reason_code conflict_of_interest: you submitted it, or it concerns you or your clinic. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such accreditation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_already_decided, documents_required or hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -7823,6 +8034,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. reason_code conflict_of_interest: you submitted it, or it concerns you or your clinic. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such acceptance. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code acceptance_already_decided or hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -7880,6 +8118,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. reason_code conflict_of_interest: you submitted it, or it concerns you or your clinic. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such accreditation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_already_decided or hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8404,6 +8669,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8461,6 +8735,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such pair. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code duplicate_already_reviewed), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8507,6 +8808,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8564,6 +8874,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description INVALID_STATE_TRANSITION (reason_code import_date_differs: this file is already uploaded with another publication date), or CONCURRENT_MODIFICATION (retry). */
             409: {
                 headers: {
@@ -8613,6 +8932,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such import. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -8662,6 +8999,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such import. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8720,6 +9075,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description NOT_FOUND: no such import or row. */
             404: {
                 headers: {
@@ -8791,6 +9155,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description NOT_FOUND: no such import. */
             404: {
                 headers: {
@@ -8861,6 +9234,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such import. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code import_closed), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -8900,7 +9300,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
+                        data: {
+                            merge_id: string;
+                            source_hmo_id: string;
+                            destination_hmo_id: string;
+                            moved_counts: {
+                                [key: string]: number;
+                            };
+                        };
                         meta: string;
                         /** @constant */
                         message: "The organizations were merged.";
@@ -8917,6 +9324,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code source_already_merged or plan_code_conflict), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8957,6 +9391,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -9013,6 +9465,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code hmo_merged or plan_code_conflict), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9071,6 +9550,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization or plan. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code hmo_merged or plan_code_conflict), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9129,6 +9635,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization or plan. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9172,6 +9705,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization, plan or benefit. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code hmo_merged), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -9222,6 +9782,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9283,6 +9852,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such submission. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code submission_already_decided or matches_existing_hmo), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9344,6 +9940,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such submission or organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code submission_already_decided), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9401,6 +10024,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such submission. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code submission_already_decided), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9458,6 +10108,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such submission. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code submission_already_decided), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9509,6 +10186,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9564,6 +10250,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9604,6 +10308,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -9660,6 +10382,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -9720,6 +10469,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code hmo_merged, alias_conflict or alias_names_another_hmo), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -12277,6 +13053,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description NOT_FOUND: no active clinic with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -12317,6 +13102,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such location of this clinic. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -12374,6 +13177,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such location of this clinic, or no such organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_exists: one is waiting for review, or is on record from that date; open_accreditation_limit; hmo_merged), DAILY_LIMIT_REACHED (reason_code daily_accreditation_limit), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -12417,6 +13247,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such accreditation of this location. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_closed), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -12463,6 +13320,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such accreditation of this location. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_closed or document_limit), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14543,6 +15427,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14583,6 +15476,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no active, verified organization with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -14622,6 +15533,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no active, verified organization with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -14663,7 +15592,16 @@ export interface operations {
                             };
                             /** @enum {string} */
                             outcome: "EXACT" | "NO_MATCH" | "CANDIDATES";
-                            candidates: unknown[];
+                            candidates: {
+                                hmo_id: string;
+                                name: string;
+                                level: number;
+                                score: number;
+                                /** @enum {string} */
+                                band: "EXACT" | "STRONG" | "POSSIBLE" | "WEAK";
+                                reason: string;
+                                regulator_not_listed: boolean;
+                            }[];
                         };
                         meta: string;
                         message: null;
@@ -14671,6 +15609,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14722,6 +15669,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14758,7 +15714,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string | {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            /** @constant */
+                            outcome: "SUBMITTED";
+                            created: boolean;
+                            hmo: null;
+                            submission: components["schemas"]["HmoSubmissionResource"];
+                            candidates: {
+                                hmo_id: string;
+                                name: string;
+                                level: number;
+                                score: number;
+                                /** @enum {string} */
+                                band: "EXACT" | "STRONG" | "POSSIBLE" | "WEAK";
+                                reason: string;
+                                regulator_not_listed: boolean;
+                            }[];
+                        };
+                        meta: string;
+                        message: null;
+                    } | {
                         success: boolean;
                         data: {
                             /** @constant */
@@ -14767,9 +15744,39 @@ export interface operations {
                             hmo: {
                                 id: string;
                                 name: string;
+                                regulator_not_listed: boolean;
                             };
                             submission: null;
                             candidates: string[];
+                        };
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            /** @constant */
+                            outcome: "SUBMITTED";
+                            created: boolean;
+                            hmo: null;
+                            submission: components["schemas"]["HmoSubmissionResource"];
+                            candidates: {
+                                hmo_id: string;
+                                name: string;
+                                level: number;
+                                score: number;
+                                /** @enum {string} */
+                                band: "EXACT" | "STRONG" | "POSSIBLE" | "WEAK";
+                                reason: string;
+                                regulator_not_listed: boolean;
+                            }[];
                         };
                         meta: string;
                         message: null;
@@ -14786,6 +15793,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code open_submission_limit), DAILY_LIMIT_REACHED (reason_code daily_submission_limit), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14935,6 +15960,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: the patient asked for is not you or your authorized dependant. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -14990,6 +16033,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: the patient is not you or your authorized dependant. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code membership_exists, membership_limit, hmo_merged or submission_already_decided), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -15031,6 +16101,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: not your or your dependant's live card. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -15075,6 +16172,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description NOT_FOUND: not your or your dependant's live card. */
             404: {
                 headers: {
@@ -18762,6 +19868,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or has no authority over this record. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
