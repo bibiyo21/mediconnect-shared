@@ -585,7 +585,9 @@ export interface paths {
          * @description One transaction under row locks: aliases, plans, services, memberships, acceptance, accreditations and submissions move to the
          *     destination; the source stays as a MERGED row with a redirect, and the history records who and why. `moved_counts` lists rows moved; a
          *     `skipped_*` count is a row that would have duplicated one at the destination and stays reachable through the redirect;
-         *     a `replaced_*` count is a destination row that was ended because the source held the same one verified, or verified for longer. 409 when either
+         *     a `replaced_*` count is a destination row that was ended because the source held the same one verified, verified for longer, or (both
+         *     waiting) requested for longer. `lapsed_replaced_by_waiting_request` counts lapsed destination rows ended for a request that is still waiting:
+         *     nothing there is verified until it is reviewed. 409 when either
          *     organization is already merged (`source_already_merged`), the destination is not active, or two plans share a code (`plan_code_conflict`).
          */
         post: operations["hmo.adminHmoMerge"];
@@ -4308,7 +4310,7 @@ export interface components {
                 reason: string | null;
                 occurred_at: string;
             }[];
-            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete")[];
+            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment")[];
             /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
              *     `free_cancel_until_if_accepted` is null for a free appointment; a past value means no free cancel at the new time (also when the
@@ -5902,7 +5904,7 @@ export interface components {
                     amount: number;
                     formatted: string;
                 }[];
-                /** @description Payments recorded in the period that clinics took at their desks, voided ones left out. The platform never held this money. `commission_owed` is what clinics owe on them, not money received; null when withheld. */
+                /** @description Payments recorded in the period that clinics took at their desks, voided ones left out. The platform never held this money. `commission_owed` is what clinics owe on them, not money received; null when withheld. For a doctor who also manages a clinic it covers the managed locations only, while `collected` also includes the doctor's own visits elsewhere: the two are not a rate. */
                 clinic_payments: {
                     currency: string;
                     count: number;
@@ -8352,7 +8354,9 @@ export interface operations {
                 /** @description `recorded` (default): live records, by recording date. `voided`: voided records, by void date. `missing`: visits to follow up, by visit date. */
                 view?: "recorded" | "voided" | "missing";
                 clinic_id?: string;
+                /** @description First day of the period, an Asia/Manila calendar day, included. */
                 from?: string;
+                /** @description Last day of the period, an Asia/Manila calendar day, included. */
                 to?: string;
                 page?: number;
                 per_page?: number;
