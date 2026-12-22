@@ -1781,6 +1781,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments/{id}/clinic-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record what the patient paid at the clinic for an HMO visit the HMO did not cover
+         * @description Clinic managers and clinic staff of the visit's location only. The visit must be COMPLETED and the patient must have agreed to pay.
+         *     Needs an `Idempotency-Key`. Platform commission on the collected amount is added to what the clinic owes; nothing is collected now.
+         */
+        post: operations["clinicPayments.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clinic-payments/{id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Void a wrong clinic payment record and reverse its commission
+         * @description Finance, with a fresh step-up, a `reason` and an `Idempotency-Key`. Not for a record you made, your clinic or your own visit. The
+         *     clinic may then record the visit again.
+         */
+        post: operations["clinicPayments.void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clinics/{clinicId}/service-modes": {
         parameters: {
             query?: never;
@@ -4259,7 +4301,7 @@ export interface components {
             } | null;
             /**
              * @description HMO only. A visit is confirmed whatever coverage says. When the status is REJECTED or UNAVAILABLE the patient may consent to
-             *     pay (POST /hmos/coverage-checks/{id}/self-pay-consent) or cancel.
+             *     pay (POST /hmos/coverage-checks/{id}/self-pay-consent) or cancel. `blocking_reason` is set when coverage cannot be confirmed as the visit stands (for example after a move): warn the reader.
              */
             coverage: {
                 id: string;
@@ -4268,6 +4310,19 @@ export interface components {
                 loa_required: boolean | null;
                 checked_at: string | null;
                 self_pay_consented: boolean;
+                blocking_reason: {
+                    code: string;
+                    message: string;
+                } | null;
+            } | null;
+            /**
+             * @description HMO only: what the clinic recorded that the patient paid at the desk (`amount_collected` in minor units), or null. Not an
+             *     official receipt. A voided record is not shown.
+             */
+            clinic_payment: {
+                amount_collected: number;
+                currency: string;
+                recorded_at: string;
             } | null;
             /** @description The service mode this booking is for; a move must offer a time of the same mode. */
             doctor_service_mode_id: string;
@@ -4698,6 +4753,22 @@ export interface components {
                 manage_doctors: boolean;
             };
         };
+        /** ClinicPaymentResource */
+        ClinicPaymentResource: {
+            id: string;
+            appointment_id: string;
+            amount_due: number;
+            amount_collected: number;
+            currency: string;
+            /** @enum {string|null} */
+            shortfall_reason: "LEGAL_DISCOUNT" | "CLINIC_DISCOUNT" | "PARTIAL_PAYMENT" | "NOT_COLLECTED" | null;
+            /** @description Only for callers with `payments.view` on this clinic location. */
+            commission_amount?: number;
+            recorded_at: string;
+            voided_at: string | null;
+            /** @enum {string|null} */
+            void_reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "CLINIC_REFUNDED" | "OTHER" | null;
+        };
         /** ClinicSearchResultResource */
         ClinicSearchResultResource: {
             clinic_id: string;
@@ -4860,6 +4931,11 @@ export interface components {
             membership_number_masked: string | null;
             loa_required: boolean | null;
             checked_at: string | null;
+            /** @description Why coverage cannot be confirmed for this visit as it stands. Show it before staff call the HMO. Null when nothing blocks it. */
+            blocking_reason: {
+                code: string;
+                message: string;
+            } | null;
             /** @description The patient agreed to pay the fee themselves. */
             self_pay_consented: boolean;
             created_at: string;
@@ -5355,7 +5431,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -5479,8 +5555,8 @@ export interface components {
             id: string;
             name: string;
             organization_type: string;
-            /** @description True when the regulator's register does not list this organization: show a warning. It cannot be used for a new visit (`hmo_not_on_register`). @var bool */
-            regulator_not_listed: string;
+            /** @description True when the regulator's register does not list this organization: show a warning. It cannot be used for a new visit (`hmo_not_on_register`). */
+            regulator_not_listed: boolean;
         };
         /** JoinPreviewResource */
         JoinPreviewResource: {
@@ -6145,6 +6221,18 @@ export interface components {
             capacity: number | null;
             /** @description UTC. */
             cutoff_at: string | null;
+        };
+        /**
+         * RecordClinicPaymentRequest
+         * @description What the clinic collected, in minor units. The amount due is the fee fixed at booking, read on the server.
+         */
+        RecordClinicPaymentRequest: {
+            amount_collected: number;
+            /**
+             * @description Required when less than the fee was collected; NOT_COLLECTED for zero. LEGAL_DISCOUNT never says which discount.
+             * @enum {string|null}
+             */
+            shortfall_reason?: "LEGAL_DISCOUNT" | "CLINIC_DISCOUNT" | "PARTIAL_PAYMENT" | "NOT_COLLECTED" | null;
         };
         /** RefreshRequest */
         RefreshRequest: {
@@ -7062,6 +7150,14 @@ export interface components {
          */
         VerifyRequest: {
             note?: string | null;
+        };
+        /**
+         * VoidClinicPaymentRequest
+         * @description A reason code only: no free text reaches the record.
+         */
+        VoidClinicPaymentRequest: {
+            /** @enum {string} */
+            reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "CLINIC_REFUNDED" | "OTHER";
         };
         /** WalkInEntryResource */
         WalkInEntryResource: {
@@ -8052,7 +8148,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code acceptance_already_decided or hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            /** @description INVALID_STATE_TRANSITION (reason_code acceptance_already_decided), or CONCURRENT_MODIFICATION (retry with the same key). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8136,7 +8232,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_already_decided or hmo_merged), or CONCURRENT_MODIFICATION (retry with the same key). */
+            /** @description INVALID_STATE_TRANSITION (reason_code accreditation_already_decided), or CONCURRENT_MODIFICATION (retry with the same key). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8905,6 +9001,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description DEPENDENCY_UNAVAILABLE (reason_code scanner_unavailable): the file could not be scanned for malware. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "adminHmoImports.show": {
@@ -9351,7 +9456,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            422: components["responses"]["ValidationException"];
+            /** @description VALIDATION_FAILED: errors lists the invalid fields; reason_code same_hmo, destination_not_found, destination_not_active, destination_not_verified or destination_not_on_register (a listed organization is never merged into an unlisted one). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
@@ -13906,6 +14019,172 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+        };
+    };
+    "clinicPayments.store": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordClinicPaymentRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicPaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller can see the visit but may not record payments at its location (no global role may), or (reason_code conflict_of_interest) is the patient or guardian. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code not_self_pay_at_clinic, consent_missing, visit_not_completed, nothing_to_pay or already_recorded), or CONCURRENT_MODIFICATION (retry with the same key: it is released). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicPayments.void": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidClinicPaymentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicPaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payments.reconcile, or (reason_code conflict_of_interest) recorded it, belongs to that clinic or is part of the visit. STEP_UP is a 401. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such clinic payment. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code already_voided), or CONCURRENT_MODIFICATION (retry with the same key: it is released). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "clinicServiceModes.index": {
@@ -20359,7 +20638,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            422: components["responses"]["ValidationException"];
+            /** @description VALIDATION_FAILED: errors lists the invalid fields. For a saved HMO card the rules refused, reason_code is one of membership_not_found, membership_retired, membership_pending_organization, membership_not_valid_on_date, hmo_not_accepted, clinic_not_accredited or hmo_not_on_register. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
