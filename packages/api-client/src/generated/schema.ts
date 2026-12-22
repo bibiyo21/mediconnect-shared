@@ -424,6 +424,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/hmos/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Past and open imports, newest first */
+        get: operations["adminHmoImports.index"];
+        put?: never;
+        /**
+         * Upload the register as a CSV (multipart) and stage its diff. 201 for a new batch; the same file again answers 200 with the existing batch.
+         *     422 for a file that is not the template or fails the malware scan, 503 when it cannot be scanned
+         */
+        post: operations["adminHmoImports.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminHmoImports.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/imports/{id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The staged rows beside the current directory values. Filter by `diff_type` and `review_decision` */
+        get: operations["adminHmoImports.records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/imports/{id}/records/{recordId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** APPROVE, REJECT or DEFER one NEW, CHANGED or REMOVED row. 409 `import_closed`, `nothing_to_decide`, `record_invalid` */
+        post: operations["adminHmoImports.decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/imports/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write the approved rows (step-up). 409 `review_incomplete`, `import_stale`, `import_outdated`, `import_closed` */
+        post: operations["adminHmoImports.apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/imports/{id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminHmoImports.abandon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/hmos/{id}/merge": {
         parameters: {
             query?: never;
@@ -5050,6 +5154,11 @@ export interface components {
             /** @description Administrative note, no health information. Stored encrypted, never returned. */
             notes?: string | null;
         };
+        /** DecideHmoImportRecordRequest */
+        DecideHmoImportRecordRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT" | "DEFER";
+        };
         /**
          * DecidePayoutRequest
          * @description Approve: sensitive, so a reason is required (rbac-permissions.md §7). `expected_status` is optional here; cancel requires it (CancelPayoutRequest).
@@ -5252,11 +5361,13 @@ export interface components {
                 id: string;
                 name: string;
                 verification_status: string;
+                merged: boolean;
             };
             candidate: {
                 id: string;
                 name: string;
                 verification_status: string;
+                merged: boolean;
             };
             similarity_score: number;
             match_reason: string;
@@ -5264,6 +5375,46 @@ export interface components {
             review_status: string;
             reviewed_at: string | null;
             created_at: string;
+        };
+        /** HmoImportBatchResource */
+        HmoImportBatchResource: {
+            id: string;
+            source: {
+                name: string;
+                type: string;
+                url: string | null;
+            };
+            publication_date: string;
+            sha256: string;
+            status: string;
+            counts: unknown;
+            retrieved_at: string;
+            applied_at: string | null;
+        };
+        /** HmoImportRecordResource */
+        HmoImportRecordResource: {
+            id: string;
+            /** @description Null for a REMOVED row: the file has no line for it. */
+            row_number: number | null;
+            diff_type: string;
+            proposed: {
+                name: string;
+                legal_name: string;
+                license_number: string | null;
+            };
+            /** @description What the directory holds now; null for a NEW row. */
+            current: {
+                id: string;
+                name: string;
+                legal_name: string;
+                license_number: string | null;
+                regulatory_status: string;
+                verification_status: string;
+                status: string;
+            } | null;
+            /** @description `matched_through_merge` is informational; any other code blocks approval. */
+            validation_errors: unknown;
+            review_decision: string;
         };
         /** HmoPlanBenefitResource */
         HmoPlanBenefitResource: {
@@ -6448,6 +6599,19 @@ export interface components {
              * @enum {unknown}
              */
             confirm_licensed: "yes" | "on" | "1" | 1 | "true" | true;
+        };
+        /** StartHmoImportRequest */
+        StartHmoImportRequest: {
+            /**
+             * Format: binary
+             * @description The register in the documented CSV template.
+             */
+            file: string;
+            /**
+             * Format: date
+             * @description The publication date as the source states it.
+             */
+            publication_date: string;
         };
         /**
          * StoreAcceptanceRequest
@@ -8293,6 +8457,340 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportBatchResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["StartHmoImportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportBatchResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.records": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                diff_type?: "NEW" | "CHANGED" | "UNCHANGED" | "REMOVED";
+                review_decision?: "PENDING" | "APPROVE" | "REJECT" | "DEFER";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportRecordResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.decide": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                recordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideHmoImportRecordRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportRecordResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The decision was recorded.";
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.apply": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportBatchResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The import was applied.";
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoImports.abandon": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportBatchResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The import was abandoned.";
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
             /** @description Too many requests */
             429: {
                 headers: {
