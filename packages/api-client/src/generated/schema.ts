@@ -436,6 +436,7 @@ export interface paths {
         put?: never;
         /**
          * Upload the register as a CSV (multipart) and stage its diff. 201 for a new batch; the same file again answers 200 with the existing batch.
+         *     409 `import_date_differs` when it was uploaded with another date.
          *     422 for a file that is not the template or fails the malware scan, 503 when it cannot be scanned
          */
         post: operations["adminHmoImports.store"];
@@ -487,7 +488,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** APPROVE, REJECT or DEFER one NEW, CHANGED or REMOVED row. 409 `import_closed`, `nothing_to_decide`, `record_invalid` */
+        /** APPROVE, REJECT or DEFER one NEW, CHANGED or REMOVED row. 409 `import_closed`, `nothing_to_decide`, `record_invalid`, `organization_changed` */
         post: operations["adminHmoImports.decide"];
         delete?: never;
         options?: never;
@@ -5158,6 +5159,8 @@ export interface components {
         DecideHmoImportRecordRequest: {
             /** @enum {string} */
             decision: "APPROVE" | "REJECT" | "DEFER";
+            /** @description `current.version` of the row as reviewed. Required to APPROVE a row whose `current` is not null. */
+            organization_version?: string | null;
         };
         /**
          * DecidePayoutRequest
@@ -5345,7 +5348,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -5411,6 +5414,8 @@ export interface components {
                 regulatory_status: string;
                 verification_status: string;
                 status: string;
+                /** @description Send back as `organization_version` with the decision. */
+                version: string;
             } | null;
             /** @description `matched_through_merge` is informational; any other code blocks approval. */
             validation_errors: unknown;
@@ -8535,10 +8540,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string;
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportBatchResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "This file was already uploaded.";
+                    };
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoImportBatchResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The file was staged for review.";
+                    };
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description INVALID_STATE_TRANSITION (reason_code import_date_differs: this file is already uploaded with another publication date), or CONCURRENT_MODIFICATION (retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8686,6 +8720,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description NOT_FOUND: no such import or row. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code import_closed, nothing_to_decide, record_invalid or organization_changed: load the row again), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
@@ -8739,6 +8791,24 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            /** @description NOT_FOUND: no such import. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code review_incomplete: a row is undecided or deferred; import_stale; import_outdated; import_closed), or CONCURRENT_MODIFICATION (retry with the same key). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Too many requests */
             429: {
                 headers: {
