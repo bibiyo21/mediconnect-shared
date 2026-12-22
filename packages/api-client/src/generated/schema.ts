@@ -3413,6 +3413,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/hmos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** HMO name autocomplete over verified organizations and aliases. To decide which organization a name is, use `/hmos/match` */
+        get: operations["search.hmos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -5137,6 +5154,12 @@ export interface components {
                 name: string;
             } | null;
             created_at: string;
+        };
+        /** HmoSuggestionResource */
+        HmoSuggestionResource: {
+            id: string;
+            name: string;
+            organization_type: string;
         };
         /** JoinPreviewResource */
         JoinPreviewResource: {
@@ -17421,6 +17444,53 @@ export interface operations {
                         data: components["schemas"]["SpecialtySuggestionResource"][];
                         meta: string | {
                             found: string;
+                            next_cursor: string | null;
+                            took_ms: number;
+                            cache_hit: boolean;
+                            degraded: boolean;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "search.hmos": {
+        parameters: {
+            query?: {
+                /** @description Part of a name, legal name or alias. */
+                q?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoSuggestionResource"][];
+                        meta: string | {
+                            found: number;
                             next_cursor: string | null;
                             took_ms: number;
                             cache_hit: boolean;
