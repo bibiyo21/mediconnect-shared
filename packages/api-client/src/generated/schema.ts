@@ -204,6 +204,198 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/hmos/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The queue, oldest first. `status` is OPEN (default), RESOLVED or DISMISSED */
+        get: operations["adminHmoDuplicates.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/duplicates/{id}/classify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide a pair: SAME_ORGANIZATION, RELATED_BRAND, POSSIBLE_ALIAS or NOT_DUPLICATE. 409 `duplicate_already_reviewed` once decided */
+        post: operations["adminHmoDuplicates.classify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge this organization (the source) into `destination_hmo_id`
+         * @description One transaction under row locks: aliases, plans, services, memberships, acceptance, accreditations and submissions move to the
+         *     destination; the source stays as a MERGED row with a redirect, and the history records who and why. `moved_counts` lists rows moved; a
+         *     `skipped_*` count is a row that would have duplicated one at the destination and stays reachable through the redirect. 409 when either
+         *     organization is already merged (`source_already_merged`), the destination is not active, or two plans share a code (`plan_code_conflict`).
+         */
+        post: operations["hmo.adminHmoMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The queue, oldest first. Default: the open ones (PENDING_REVIEW and NEEDS_INFO). Each has suggested organizations */
+        get: operations["adminHmoSubmissions.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/submissions/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create and verify the organization the submission asked for. Refused with 409 `matches_existing_hmo` when the name already matches one. Memberships saved under the submission move to it */
+        post: operations["adminHmoSubmissions.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/submissions/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Point the submission at an existing verified organization; memberships saved under it move there */
+        post: operations["adminHmoSubmissions.resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/submissions/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminHmoSubmissions.reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/submissions/{id}/request-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminHmoSubmissions.requestInfo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organizations of any status, A to Z. Filter by `status`, `verification_status` and `q` */
+        get: operations["adminHmos.index"];
+        put?: never;
+        /** Create an organization. UNVERIFIED unless `verify` is true (which needs `source_reference`). Similar names are queued as duplicate candidates, never merged */
+        post: operations["adminHmos.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hmos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminHmos.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit, verify, reject or deactivate an organization. A merged organization answers 409 `hmo_merged` */
+        patch: operations["adminHmos.update"];
+        trace?: never;
+    };
+    "/admin/hmos/{id}/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a verified alias. 409 `alias_conflict` when another organization holds it, `alias_names_another_hmo` when it is another organization's name */
+        post: operations["adminHmos.addAlias"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/overview": {
         parameters: {
             query?: never;
@@ -1564,6 +1756,68 @@ export interface paths {
         get: operations["platform.ready"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hmos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One verified organization. An unverified, inactive or unknown id is 404 */
+        get: operations["hmo.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hmos/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Match a typed HMO name
+         * @description `outcome` is `EXACT` (levels 1 to 3 found one verified organization), `CANDIDATES` (suggestions to confirm: bands `STRONG` 0.90 and up,
+         *     `POSSIBLE` 0.75 to 0.89, `WEAK` 0.50 to 0.74) or `NO_MATCH` (level 5: submit it as a new HMO for review). Only active, verified organizations
+         *     are returned; an unverified one is never offered as accredited. Nothing is saved.
+         */
+        post: operations["hmo.hmoMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hmos/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own submissions, newest first, with your own text */
+        get: operations["hmoSubmissions.index"];
+        put?: never;
+        /**
+         * Submit an HMO name
+         * @description A name that matches one verified organization exactly is not stored: the response is 200 with `outcome: MATCHED` and the organization.
+         *     Otherwise it becomes a submission (201), or joins the open one with the same normalized key (200, `created: false`); `candidates` are
+         *     suggestions to confirm. A pending submission is never shown as an accredited HMO. Needs an `Idempotency-Key`.
+         */
+        post: operations["hmoSubmissions.store"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3077,6 +3331,13 @@ export interface components {
                 last_name: string;
             } | null;
         };
+        /** AddHmoAliasRequest */
+        AddHmoAliasRequest: {
+            alias_name: string;
+            /** @enum {string} */
+            alias_type: "BRAND" | "ABBREVIATION" | "LEGAL_VARIANT" | "COMMON_MISSPELLING";
+            source_reference?: string | null;
+        };
         /**
          * AddMemberRequest
          * @description POST /clinics/{id}/members: an existing MediConnect account, by email or mobile.
@@ -3153,6 +3414,41 @@ export interface components {
             submitted_at: string | null;
             document_count: number;
             profile_completeness: number;
+        };
+        /** AdminHmoResource */
+        AdminHmoResource: {
+            id: string;
+            canonical_name: string;
+            legal_name: string;
+            slug: string;
+            organization_type: string;
+            ic_license_number: string;
+            regulatory_status: string;
+            verification_status: string;
+            source_reference: string;
+            source_date: string | null;
+            verified_at: string | null;
+            is_active: string;
+            status: string;
+            merged_into_hmo_id: string;
+            created_at: string | null;
+            updated_at: string | null;
+        };
+        /** AdminHmoSubmissionResource */
+        AdminHmoSubmissionResource: {
+            id: string;
+            submitted_name: string;
+            normalized_name: string;
+            status: string;
+            submitter_count: number;
+            resolved_hmo: {
+                id: string;
+                name: string;
+            } | null;
+            candidates: string;
+            reviewed_by: string;
+            reviewed_at: string | null;
+            created_at: string;
         };
         /** AdminSpecialtyResource */
         AdminSpecialtyResource: {
@@ -3333,6 +3629,25 @@ export interface components {
          * @enum {string}
          */
         AppointmentStatus: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
+        /** ApproveHmoSubmissionRequest */
+        ApproveHmoSubmissionRequest: {
+            /** @description Brand or common name. */
+            canonical_name: string;
+            /** @description Registered name with its legal suffixes. Defaults to the canonical name. */
+            legal_name?: string | null;
+            /** @enum {string} */
+            organization_type?: "HMO" | "INSURER" | "TPA" | "OTHER";
+            /** @enum {string} */
+            regulatory_status?: "WITH_CERTIFICATE_OF_AUTHORITY" | "NOT_LISTED" | "UNKNOWN";
+            /** @description Only ever copied from a source document; never invented. */
+            ic_license_number?: string | null;
+            /** @description An approved organization is verified at once, so its source is required. */
+            source_reference: string;
+            /** Format: date */
+            source_date?: string | null;
+            /** @description Internal note kept with the decision. */
+            note?: string | null;
+        };
         /**
          * ApproveRoleGrantRequest
          * @description POST /admin/role-grant-requests/{id}/approve: an optional note for the audit log.
@@ -3602,6 +3917,15 @@ export interface components {
                 appointments_flagged: number;
                 tasks_created: number;
             };
+        };
+        /** ClassifyHmoDuplicateRequest */
+        ClassifyHmoDuplicateRequest: {
+            /**
+             * @description NOT_DUPLICATE dismisses the pair; any other answer resolves it. Classifying never merges: use the merge action for that.
+             * @enum {string}
+             */
+            relationship_type: "SAME_ORGANIZATION" | "RELATED_BRAND" | "POSSIBLE_ALIAS" | "NOT_DUPLICATE";
+            note?: string | null;
         };
         /** ClinicManagementResource */
         ClinicManagementResource: {
@@ -3893,6 +4217,25 @@ export interface components {
             /** @description Centavos. Every service publishes a fee (R-17); 0 means free. */
             fee_amount: number;
             is_hmo_eligible?: boolean;
+        };
+        /** CreateHmoRequest */
+        CreateHmoRequest: {
+            /** @description Brand or common name. */
+            canonical_name: string;
+            /** @description Registered name with its legal suffixes. Defaults to the canonical name. */
+            legal_name?: string | null;
+            /** @enum {string} */
+            organization_type?: "HMO" | "INSURER" | "TPA" | "OTHER";
+            /** @enum {string} */
+            regulatory_status?: "WITH_CERTIFICATE_OF_AUTHORITY" | "NOT_LISTED" | "UNKNOWN";
+            /** @description Only ever copied from a source document; never invented. */
+            ic_license_number?: string | null;
+            /** @description Where the information comes from. Required to verify. */
+            source_reference?: string | null;
+            /** Format: date */
+            source_date?: string | null;
+            /** @description Verify the organization now. Needs `source_reference`. Default false: it is created UNVERIFIED and never shown to patients. */
+            verify?: boolean;
         };
         /** CreateHoldRequest */
         CreateHoldRequest: {
@@ -4266,6 +4609,44 @@ export interface components {
             email?: string | null;
             mobile?: string | null;
         };
+        /** HmoDuplicateResource */
+        HmoDuplicateResource: {
+            id: string;
+            source: {
+                id: string;
+                name: string;
+                verification_status: string;
+            };
+            candidate: {
+                id: string;
+                name: string;
+                verification_status: string;
+            };
+            similarity_score: number;
+            match_reason: string;
+            relationship_type: string;
+            review_status: string;
+            reviewed_at: string | null;
+            created_at: string;
+        };
+        /** HmoResource */
+        HmoResource: {
+            id: string;
+            name: string;
+            organization_type: string;
+            redirected_from: string;
+        };
+        /** HmoSubmissionResource */
+        HmoSubmissionResource: {
+            id: string;
+            name: string;
+            status: string;
+            resolved_hmo: {
+                id: string | null;
+                name: string;
+            } | null;
+            created_at: string;
+        };
         /** JoinPreviewResource */
         JoinPreviewResource: {
             doctor_service_id: string;
@@ -4337,6 +4718,20 @@ export interface components {
              */
             clinic_location_id?: string | null;
             reason?: components["schemas"]["PresenceReason"] | null;
+        };
+        /** MatchHmoRequest */
+        MatchHmoRequest: {
+            /** @description The HMO name as the person typed it. */
+            input: string;
+        };
+        /** MergeHmoRequest */
+        MergeHmoRequest: {
+            /**
+             * Format: uuid
+             * @description The organization that stays. Must be ACTIVE and not merged.
+             */
+            destination_hmo_id: string;
+            reason: string;
         };
         /** MfaCodeRequest */
         MfaCodeRequest: {
@@ -4423,6 +4818,13 @@ export interface components {
                 postal_code: string | null;
                 country_code: string;
             } | null;
+        };
+        /**
+         * NoteHmoSubmissionRequest
+         * @description Reject or ask for more information: the note says why.
+         */
+        NoteHmoSubmissionRequest: {
+            note: string;
         };
         /**
          * OnboardingStatus
@@ -5051,6 +5453,15 @@ export interface components {
             password: string;
             password_confirmation: string;
         };
+        /** ResolveHmoSubmissionRequest */
+        ResolveHmoSubmissionRequest: {
+            /**
+             * Format: uuid
+             * @description The existing, verified organization the patient meant. An id that was merged away resolves to where it went.
+             */
+            hmo_id: string;
+            note?: string | null;
+        };
         /**
          * ReviewCredentialRequest
          * @description POST /admin/doctors/{id}/credentials/{credentialId}/review
@@ -5303,6 +5714,11 @@ export interface components {
              */
             guardian_attestation_version: "draft-2026-11";
         };
+        /** SubmitHmoRequest */
+        SubmitHmoRequest: {
+            /** @description The HMO name as the person typed it. */
+            input: string;
+        };
         /**
          * SuspendUserRequest
          * @description Suspend or reactivate: sensitive, so a reason is required (rbac-permissions.md §7).
@@ -5366,6 +5782,26 @@ export interface components {
             /** @description Centavos (D-18). */
             fee_amount?: number;
             is_hmo_eligible?: boolean;
+        };
+        /** UpdateHmoRequest */
+        UpdateHmoRequest: {
+            canonical_name?: string;
+            legal_name?: string | null;
+            /** @enum {string} */
+            organization_type?: "HMO" | "INSURER" | "TPA" | "OTHER";
+            /** @enum {string} */
+            regulatory_status?: "WITH_CERTIFICATE_OF_AUTHORITY" | "NOT_LISTED" | "UNKNOWN";
+            ic_license_number?: string | null;
+            source_reference?: string | null;
+            /** Format: date */
+            source_date?: string | null;
+            /**
+             * @description VERIFIED needs a source reference. A merged organization cannot be changed (merge is its own action).
+             * @enum {string}
+             */
+            verification_status?: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE";
         };
         /**
          * UpdateLocationRequest
@@ -6311,6 +6747,612 @@ export interface operations {
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
             422: components["responses"]["ValidationException"];
+        };
+    };
+    "adminHmoDuplicates.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                /** @description Submissions: PENDING_REVIEW, NEEDS_INFO (default: both open states), APPROVED_NEW, RESOLVED_TO_EXISTING or REJECTED. Directory: ACTIVE, INACTIVE or MERGED. Duplicates: OPEN (default), RESOLVED or DISMISSED. */
+                status?: "PENDING_REVIEW" | "NEEDS_INFO" | "APPROVED_NEW" | "RESOLVED_TO_EXISTING" | "REJECTED" | "ACTIVE" | "INACTIVE" | "MERGED" | "OPEN" | "RESOLVED" | "DISMISSED";
+                verification_status?: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
+                /** @description Part of a canonical or legal name. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoDuplicateResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoDuplicates.classify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassifyHmoDuplicateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The decision was recorded.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "hmo.adminHmoMerge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeHmoRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The organizations were merged.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoSubmissions.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                /** @description Submissions: PENDING_REVIEW, NEEDS_INFO (default: both open states), APPROVED_NEW, RESOLVED_TO_EXISTING or REJECTED. Directory: ACTIVE, INACTIVE or MERGED. Duplicates: OPEN (default), RESOLVED or DISMISSED. */
+                status?: "PENDING_REVIEW" | "NEEDS_INFO" | "APPROVED_NEW" | "RESOLVED_TO_EXISTING" | "REJECTED" | "ACTIVE" | "INACTIVE" | "MERGED" | "OPEN" | "RESOLVED" | "DISMISSED";
+                verification_status?: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
+                /** @description Part of a canonical or legal name. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AdminHmoSubmissionResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoSubmissions.approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveHmoSubmissionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            hmo: components["schemas"]["AdminHmoResource"];
+                            memberships_moved: string;
+                            memberships_skipped: string;
+                        };
+                        meta: string;
+                        /** @constant */
+                        message: "The submission was approved.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoSubmissions.resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveHmoSubmissionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            hmo: components["schemas"]["AdminHmoResource"];
+                            memberships_moved: string;
+                            memberships_skipped: string;
+                        };
+                        meta: string;
+                        /** @constant */
+                        message: "The submission was resolved.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoSubmissions.reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteHmoSubmissionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "The submission was rejected.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmoSubmissions.requestInfo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteHmoSubmissionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "More information was requested.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmos.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                /** @description Submissions: PENDING_REVIEW, NEEDS_INFO (default: both open states), APPROVED_NEW, RESOLVED_TO_EXISTING or REJECTED. Directory: ACTIVE, INACTIVE or MERGED. Duplicates: OPEN (default), RESOLVED or DISMISSED. */
+                status?: "PENDING_REVIEW" | "NEEDS_INFO" | "APPROVED_NEW" | "RESOLVED_TO_EXISTING" | "REJECTED" | "ACTIVE" | "INACTIVE" | "MERGED" | "OPEN" | "RESOLVED" | "DISMISSED";
+                verification_status?: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
+                /** @description Part of a canonical or legal name. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AdminHmoResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmos.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateHmoRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AdminHmoResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The organization was created.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmos.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AdminHmoResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmos.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateHmoRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AdminHmoResource"];
+                        meta: string;
+                        /** @constant */
+                        message: "The organization was updated.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminHmos.addAlias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddHmoAliasRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            id: string;
+                            hmo_id: string;
+                        };
+                        meta: string;
+                        /** @constant */
+                        message: "The alias was added.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "administration.adminOverview": {
@@ -10659,6 +11701,199 @@ export interface operations {
                 };
             };
             404: components["responses"]["ModelNotFoundException"];
+        };
+    };
+    "hmo.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            404: components["responses"]["ModelNotFoundException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "hmo.hmoMatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchHmoRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            normalized: {
+                                name: string;
+                                match_key: string;
+                            };
+                            /** @enum {string} */
+                            outcome: "EXACT" | "NO_MATCH" | "CANDIDATES";
+                            candidates: unknown[];
+                        };
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "hmoSubmissions.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                /** @description Submissions: PENDING_REVIEW, NEEDS_INFO (default: both open states), APPROVED_NEW, RESOLVED_TO_EXISTING or REJECTED. Directory: ACTIVE, INACTIVE or MERGED. Duplicates: OPEN (default), RESOLVED or DISMISSED. */
+                status?: "PENDING_REVIEW" | "NEEDS_INFO" | "APPROVED_NEW" | "RESOLVED_TO_EXISTING" | "REJECTED" | "ACTIVE" | "INACTIVE" | "MERGED" | "OPEN" | "RESOLVED" | "DISMISSED";
+                verification_status?: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
+                /** @description Part of a canonical or legal name. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HmoSubmissionResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "hmoSubmissions.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitHmoRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string | {
+                        success: boolean;
+                        data: {
+                            /** @constant */
+                            outcome: "MATCHED";
+                            created: boolean;
+                            hmo: {
+                                id: string;
+                                name: string;
+                            };
+                            submission: null;
+                            candidates: string[];
+                        };
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "holds.store": {
