@@ -207,6 +207,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/clinic-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List clinic payments, or the HMO visits still to record
+         * @description `payments.view` at global scope, or a clinic manager for their own locations. `view=recorded` (default) and `voided` show records,
+         *     newest first; `missing` shows self-pay HMO visits without a live record, oldest first, grouped by `missing_group`.
+         */
+        get: operations["adminClinicPayments.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clinic-payments/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the commission each clinic owes, largest first
+         * @description Read from the ledger. It is owed, not received, and nothing collects it. Clinics that owe nothing are left out. A clinic manager
+         *     sees only the commission from their own locations.
+         */
+        get: operations["adminClinicPayments.balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/clinics": {
         parameters: {
             query?: never;
@@ -4686,6 +4728,17 @@ export interface components {
             relationship_type: "SAME_ORGANIZATION" | "RELATED_BRAND" | "POSSIBLE_ALIAS" | "NOT_DUPLICATE";
             note?: string | null;
         };
+        /** ClinicBalanceResource */
+        ClinicBalanceResource: {
+            clinic: {
+                id: string;
+                name: string;
+            };
+            currency: string;
+            /** @description Minor units. */
+            commission_owed: number;
+            formatted: string;
+        };
         /** ClinicManagementResource */
         ClinicManagementResource: {
             id: string;
@@ -4768,6 +4821,34 @@ export interface components {
             voided_at: string | null;
             /** @enum {string|null} */
             void_reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "CLINIC_REFUNDED" | "OTHER" | null;
+        };
+        /** ClinicPaymentRowResource */
+        ClinicPaymentRowResource: {
+            appointment_id: string;
+            reference_code: string;
+            clinic: {
+                id: string;
+                name: string;
+            };
+            location: {
+                id: string;
+                name: string;
+            };
+            doctor: {
+                id: string;
+                display_name: string;
+            };
+            starts_at: string;
+            timezone: string;
+            /** @description The fee fixed at booking, in minor units. */
+            fee_amount: number;
+            currency: string;
+            /**
+             * @description Only on `view=missing`.
+             * @enum {string|null}
+             */
+            missing_group: "NOT_RECORDED" | "NO_CONSENT" | "NOT_COMPLETED" | null;
+            payment: components["schemas"]["ClinicPaymentResource"] | null;
         };
         /** ClinicSearchResultResource */
         ClinicSearchResultResource: {
@@ -5820,6 +5901,15 @@ export interface components {
                     count: number;
                     amount: number;
                     formatted: string;
+                }[];
+                /** @description Payments recorded in the period that clinics took at their desks, voided ones left out. The platform never held this money. `commission_owed` is what clinics owe on them, not money received; null when withheld. */
+                clinic_payments: {
+                    currency: string;
+                    count: number;
+                    collected: number;
+                    collected_formatted: string;
+                    commission_owed: number | null;
+                    commission_owed_formatted: string | null;
                 }[];
             } | null;
         };
@@ -8241,6 +8331,106 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminClinicPayments.index": {
+        parameters: {
+            query?: {
+                /** @description `recorded` (default): live records, by recording date. `voided`: voided records, by void date. `missing`: visits to follow up, by visit date. */
+                view?: "recorded" | "voided" | "missing";
+                clinic_id?: string;
+                from?: string;
+                to?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicPaymentRowResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "adminClinicPayments.balances": {
+        parameters: {
+            query?: {
+                clinic_id?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicBalanceResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
