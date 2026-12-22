@@ -3808,6 +3808,10 @@ export interface components {
         AcceptanceResource: {
             id: string;
             doctor_id: string;
+            doctor_name: string;
+            /** @description Null, with `location_name`, when the row has no location. */
+            clinic_name: string | null;
+            location_name: string | null;
             hmo: {
                 id: string;
                 name: string;
@@ -3868,6 +3872,8 @@ export interface components {
         AccreditationResource: {
             id: string;
             clinic_id: string;
+            clinic_name: string;
+            location_name: string;
             hmo: {
                 id: string;
                 name: string;
@@ -3877,6 +3883,8 @@ export interface components {
             effective_from: string;
             effective_until: string | null;
             verification_status: string;
+            /** @description Why it was rejected, as the reviewer wrote it; null unless REJECTED. */
+            rejection_reason: string | null;
             documents: components["schemas"]["AccreditationDocumentResource"][];
             history?: components["schemas"]["AccreditationEventResource"][];
         };
@@ -7142,7 +7150,10 @@ export interface operations {
     "acceptedHmos.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 doctorId: string;
             };
@@ -7166,6 +7177,15 @@ export interface operations {
                         /** @constant */
                         message: "The acceptance was submitted for verification.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -7481,7 +7501,10 @@ export interface operations {
     "adminAccreditationReview.verifyAcceptance": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -7507,6 +7530,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -7526,7 +7558,10 @@ export interface operations {
     "adminAccreditationReview.verifyAccreditation": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -7552,6 +7587,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -7571,7 +7615,10 @@ export interface operations {
     "adminAccreditationReview.rejectAcceptance": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -7597,6 +7644,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -7616,7 +7672,10 @@ export interface operations {
     "adminAccreditationReview.rejectAccreditation": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -7640,6 +7699,15 @@ export interface operations {
                         /** @constant */
                         message: "The accreditation was rejected.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -8185,7 +8253,10 @@ export interface operations {
     "adminHmoDuplicates.classify": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8211,6 +8282,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8230,7 +8310,10 @@ export interface operations {
     "hmo.adminHmoMerge": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8254,6 +8337,15 @@ export interface operations {
                         /** @constant */
                         message: "The organizations were merged.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -8314,7 +8406,10 @@ export interface operations {
     "adminHmoPlans.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8340,6 +8435,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8359,7 +8463,10 @@ export interface operations {
     "adminHmoPlans.update": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
                 planId: string;
@@ -8386,6 +8493,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8405,7 +8521,10 @@ export interface operations {
     "adminHmoPlans.addBenefit": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
                 planId: string;
@@ -8430,6 +8549,15 @@ export interface operations {
                         /** @constant */
                         message: "The benefit was added.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -8544,7 +8672,10 @@ export interface operations {
     "adminHmoSubmissions.approve": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8574,6 +8705,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8593,7 +8733,10 @@ export interface operations {
     "adminHmoSubmissions.resolve": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8623,6 +8766,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8642,7 +8794,10 @@ export interface operations {
     "adminHmoSubmissions.reject": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8668,6 +8823,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8687,7 +8851,10 @@ export interface operations {
     "adminHmoSubmissions.requestInfo": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8711,6 +8878,15 @@ export interface operations {
                         /** @constant */
                         message: "More information was requested.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -8783,7 +8959,10 @@ export interface operations {
     "adminHmos.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8805,6 +8984,15 @@ export interface operations {
                         /** @constant */
                         message: "The organization was created.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -8865,7 +9053,10 @@ export interface operations {
     "adminHmos.update": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8891,6 +9082,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             422: components["responses"]["ValidationException"];
             /** @description Too many requests */
@@ -8910,7 +9110,10 @@ export interface operations {
     "adminHmos.addAlias": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -8937,6 +9140,15 @@ export interface operations {
                         /** @constant */
                         message: "The alias was added.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -11554,7 +11766,10 @@ export interface operations {
     "clinicAccreditations.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 clinicId: string;
                 locationId: string;
@@ -11579,6 +11794,15 @@ export interface operations {
                         /** @constant */
                         message: "The accreditation was submitted for verification.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -13029,7 +13253,10 @@ export interface operations {
     "coverageChecks.update": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -13052,6 +13279,15 @@ export interface operations {
                         meta: string;
                         message: null;
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -13092,7 +13328,10 @@ export interface operations {
     "coverageChecks.selfPayConsent": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -13117,6 +13356,15 @@ export interface operations {
                         meta: string;
                         message: null;
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -13924,7 +14172,10 @@ export interface operations {
     "hmoSubmissions.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -13955,6 +14206,15 @@ export interface operations {
                         meta: string;
                         message: null;
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -14125,7 +14385,10 @@ export interface operations {
     "memberships.store": {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -14147,6 +14410,15 @@ export interface operations {
                         /** @constant */
                         message: "The card was saved.";
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
