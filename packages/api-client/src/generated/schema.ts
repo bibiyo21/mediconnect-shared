@@ -1085,7 +1085,9 @@ export interface paths {
         /**
          * Book an appointment from your hold
          * @description Needs an `Idempotency-Key`. A priced appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free one is
-         *     CONFIRMED. `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
+         *     CONFIRMED. An HMO appointment is PENDING_CONFIRMATION: the clinic has to confirm coverage (`coverage` on the single read), nothing
+         *     is charged, and the time is released at `hold_expires_at` if there is no confirmation. 422 when the card, the doctor or the clinic
+         *     cannot be used for this visit. `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
          *     when the time was busy: retry with the same key.
          */
         post: operations["appointments.store"];
@@ -1911,6 +1913,67 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["contactVerification.mobile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hmos/coverage-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the coverage checks of a clinic location. Needs `hmos.verify_coverage` at that location. Oldest first */
+        get: operations["coverageChecks.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hmos/coverage-checks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Record the answer of a coverage check
+         * @description Needs an `Idempotency-Key`. VERIFIED confirms a PENDING_CONFIRMATION appointment. REJECTED and UNAVAILABLE charge nothing: the patient
+         *     is told and may consent to pay. `409` with a reason_code when it was already answered, the visit no longer waits, or the card was
+         *     removed; `403 conflict_of_interest` for your own or your dependant's coverage.
+         */
+        patch: operations["coverageChecks.update"];
+        trace?: never;
+    };
+    "/hmos/coverage-checks/{id}/self-pay-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Consent to pay yourself after coverage failed
+         * @description Needs an `Idempotency-Key`. Only for your own or your dependant's appointment whose check is REJECTED or UNAVAILABLE and still held.
+         *     The appointment becomes a self-pay PENDING_PAYMENT one (CONFIRMED if the fee is zero) with a new payment hold; nothing is charged
+         *     until you pay it with POST /payments. `409 fee_changed` when the accepted fee is not the booked one.
+         */
+        post: operations["coverageChecks.selfPayConsent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4072,6 +4135,19 @@ export interface components {
                 } | null;
                 free_cancel_until: string | null;
             } | null;
+            /**
+             * @description The HMO coverage check of this booking, else null. Coverage is confirmed by the clinic, never implied by choosing an HMO.
+             *     REJECTED or UNAVAILABLE on a PENDING_CONFIRMATION appointment: nothing is charged; the patient may consent to pay the `fee`
+             *     (POST /hmos/coverage-checks/{id}/self-pay-consent) before `decide_by`. It stays after a change to self-pay.
+             */
+            coverage: {
+                id: string;
+                /** @enum {string} */
+                status: "NOT_CHECKED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED" | "UNAVAILABLE";
+                loa_required: boolean | null;
+                checked_at: string | null;
+                decide_by: string | null;
+            } | null;
             /** @description The service mode this booking is for; a move must offer a time of the same mode. */
             doctor_service_mode_id: string;
         };
@@ -4198,10 +4274,15 @@ export interface components {
              */
             reservation_id: string;
             /**
-             * @description Only self-pay can be booked for now.
+             * @description SELF_PAY, or HMO with `hmo_membership_id`.
              * @enum {string}
              */
-            payer_type: "SELF_PAY";
+            payer_type: "SELF_PAY" | "HMO";
+            /**
+             * Format: uuid
+             * @description The patient's saved HMO card. Required for HMO, refused for SELF_PAY.
+             */
+            hmo_membership_id?: string;
         };
         /**
          * BroadcastAuthRequest
@@ -4635,6 +4716,32 @@ export interface components {
          * @enum {string}
          */
         ConsultationType: "ONLINE" | "IN_PERSON";
+        /** CoverageCheckResource */
+        CoverageCheckResource: {
+            id: string;
+            /** @enum {string} */
+            status: "NOT_CHECKED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED" | "UNAVAILABLE";
+            appointment: {
+                id: string;
+                reference_code: string;
+                starts_at: string;
+            } | null;
+            walk_in: {
+                entry_id: string;
+                queue_number: number;
+            } | null;
+            patient: {
+                first_name: string;
+                last_name: string;
+            };
+            hmo_name: string;
+            plan_name: string | null;
+            membership_number_masked: string | null;
+            loa_required: boolean | null;
+            checked_at: string | null;
+            decide_by: string | null;
+            created_at: string;
+        };
         /**
          * CreateClinicRequest
          * @description POST /admin/clinics: a clinic in an existing or new organization, optionally with its first location.
@@ -4916,6 +5023,18 @@ export interface components {
          * @enum {string}
          */
         CredentialType: "PRC_ID" | "SPECIALTY_BOARD" | "DIPLOMA" | "OTHER";
+        /** DecideCoverageCheckRequest */
+        DecideCoverageCheckRequest: {
+            /**
+             * @description UNAVAILABLE: the HMO could not be reached; it can still be answered later.
+             * @enum {string}
+             */
+            status: "VERIFIED" | "REJECTED" | "UNAVAILABLE";
+            /** @description The HMO's approval (LOA) reference. Stored encrypted, never returned. */
+            loa_reference?: string | null;
+            /** @description Administrative note, no health information. Stored encrypted, never returned. */
+            notes?: string | null;
+        };
         /**
          * DecidePayoutRequest
          * @description Approve: sensitive, so a reason is required (rbac-permissions.md §7). `expected_status` is optional here; cancel requires it (CancelPayoutRequest).
@@ -5933,8 +6052,8 @@ export interface components {
         /**
          * RegisterWalkInRequest
          * @description POST /walk-ins. The path is chosen by the body: `guest` is the staff or doctor path (a guest the clinic registers at the desk);
-         *     `patient_profile_id` is the patient path (yourself or a dependant you are authorized for). Prices, channels, queue numbers, the HMO
-         *     membership id and the clinic service are never accepted: the server derives them (422 when sent).
+         *     `patient_profile_id` is the patient path (yourself or a dependant you are authorized for). Prices, channels, queue numbers
+         *     and the clinic service are never accepted: the server derives them (422 when sent).
          */
         RegisterWalkInRequest: {
             /**
@@ -5954,8 +6073,13 @@ export interface components {
                 phone?: string | null;
             };
             payer_type: components["schemas"]["PayerType"];
-            /** @description What the patient says their HMO is called, as printed on the card. Required for HMO, refused for SELF_PAY. Never verified. */
+            /** @description What the patient says their HMO is called, as printed on the card. Refused for SELF_PAY. Never verified. Required for HMO without `hmo_membership_id`. */
             hmo_card_name_text?: string | null;
+            /**
+             * Format: uuid
+             * @description Patient path only: the patient's saved HMO card. Opens a coverage check the clinic answers. HMO only.
+             */
+            hmo_membership_id?: string;
             /**
              * @description Staff and doctor only. NORMAL (default), PRIORITY or URGENT.
              * @enum {string}
@@ -6211,6 +6335,16 @@ export interface components {
             clinic_location_id: string;
             /** @description A queue number (`A-07`, `7`), an exact phone number, or part of a name (at least 2 characters). Never logged or audited. */
             term: string;
+        };
+        /** SelfPayConsentRequest */
+        SelfPayConsentRequest: {
+            /**
+             * @description True: you agree to pay this visit yourself.
+             * @enum {unknown}
+             */
+            consent: "yes" | "on" | "1" | 1 | "true" | true;
+            /** @description The fee you were shown (the appointment's `fee.amount`, minor units). It never sets the price. */
+            accepted_fee_amount: number;
         };
         /**
          * ServiceMode
@@ -12827,6 +12961,146 @@ export interface operations {
             422: components["responses"]["ValidationException"];
         };
     };
+    "coverageChecks.index": {
+        parameters: {
+            query: {
+                clinic_location_id: string;
+                /** @description PENDING when left out. */
+                status?: "PENDING" | "VERIFIED" | "REJECTED" | "UNAVAILABLE";
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["CoverageCheckResource"][];
+                        meta: string | {
+                            total: number;
+                            page: number;
+                            per_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "coverageChecks.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideCoverageCheckRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["CoverageCheckResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "coverageChecks.selfPayConsent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfPayConsentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            appointment_id: string;
+                        };
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "doctor-credentials.file": {
         parameters: {
             query?: never;
@@ -17323,6 +17597,8 @@ export interface operations {
                 city?: string;
                 province?: string;
                 clinic_id?: string;
+                /** @description Doctors confirmed to accept this HMO today (verified acceptance only). Not a promise of coverage. */
+                hmo_id?: string;
                 consultation_type?: "ONLINE" | "IN_PERSON";
                 /** @description Centavos. */
                 fee_min?: number;
