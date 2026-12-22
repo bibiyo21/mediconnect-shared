@@ -2256,6 +2256,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/device-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register or replace this device's push token. The token is never returned */
+        post: operations["deviceToken.store"];
+        /** Remove this device's push token. Repeating it changes nothing */
+        delete: operations["deviceToken.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/doctors/{doctorProfileId}/payout-account": {
         parameters: {
             query?: never;
@@ -2696,6 +2714,40 @@ export interface paths {
         patch: operations["myDoctorProfile.update"];
         trace?: never;
     };
+    "/doctors/me/earnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What can be paid to me now, and the account it would go to (last four digits only) */
+        get: operations["myEarnings.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/doctors/me/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My payouts, newest first. Finance notes and staff ids are not included */
+        get: operations["myEarnings.payouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/patients/me": {
         parameters: {
             query?: never;
@@ -2788,6 +2840,57 @@ export interface paths {
         /** Replace the PUSH switches. Repeating the same body changes nothing. In-app notices are unaffected */
         put: operations["notificationPreferences.update"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List my notifications, newest first, 20 a page. `meta.unread_count` counts all unread ones, whatever the filter */
+        get: operations["notifications.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark every notification read. Repeating it changes nothing */
+        post: operations["notifications.readAll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark one notification read. Repeating it changes nothing */
+        post: operations["notifications.read"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5818,6 +5921,33 @@ export interface components {
                 occurred_at: string;
             }[];
         };
+        /** MyEarningsResource */
+        MyEarningsResource: {
+            /** @description What can be paid now, past the hold, less what is already reserved. `completed` is from completed visits, `kept` from cancelled or missed ones. */
+            withdrawable: {
+                amount: number;
+                currency: string;
+                completed: number;
+                kept: number;
+            };
+            /** @description The smallest payout. */
+            minimum_amount: {
+                amount: number;
+                currency: string;
+            };
+            /** @description Days after a visit ends before its money can be paid out. */
+            hold_days_after_completion: number;
+            account: {
+                /** @enum {string} */
+                method: "BANK" | "EWALLET";
+                bank_code: string;
+                account_name: string;
+                last4: string;
+                masked_number: string;
+                /** @enum {string} */
+                verification_status: "PENDING" | "VERIFIED";
+            } | null;
+        };
         /** MyPatientProfileResource */
         MyPatientProfileResource: {
             id: string;
@@ -5849,6 +5979,19 @@ export interface components {
          */
         NoteHmoSubmissionRequest: {
             note: string;
+        };
+        /** NotificationResource */
+        NotificationResource: {
+            id: string;
+            type: string;
+            title: string;
+            body: string;
+            /** @description Identifiers only, for example `appointment_id`. An object, `{}` when there are none. */
+            data: {
+                [key: string]: string;
+            };
+            read_at: string | null;
+            created_at: string;
         };
         /**
          * OnboardingStatus
@@ -6381,6 +6524,13 @@ export interface components {
             } | null;
             /** @description Whether you may approve or reject it now. */
             can_decide: boolean;
+        };
+        /** RegisterDeviceTokenRequest */
+        RegisterDeviceTokenRequest: {
+            /** @enum {string} */
+            provider: "FCM" | "APNS";
+            /** @description Printable ASCII without spaces: every FCM and APNs token is. */
+            token: string;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -15563,6 +15713,87 @@ export interface operations {
             401: components["responses"]["AuthenticationException"];
         };
     };
+    "deviceToken.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterDeviceTokenRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "Push notifications are on for this device.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "deviceToken.destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: string;
+                        meta: string;
+                        /** @constant */
+                        message: "Push notifications are off for this device.";
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "doctorPayoutAccount.show": {
         parameters: {
             query?: never;
@@ -17148,6 +17379,92 @@ export interface operations {
             422: components["responses"]["ValidationException"];
         };
     };
+    "myEarnings.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MyEarningsResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "myEarnings.payouts": {
+        parameters: {
+            query?: {
+                status?: "DRAFT" | "APPROVED" | "PROCESSING" | "PAID" | "FAILED" | "CANCELLED";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PayoutResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "myPatientProfile.show": {
         parameters: {
             query?: never;
@@ -17459,6 +17776,132 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "notifications.index": {
+        parameters: {
+            query?: {
+                "filter[unread]"?: boolean;
+                /** @description Opaque, from `meta.next_cursor`. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["NotificationResource"][];
+                        meta: string | {
+                            next_cursor: string | null;
+                            unread_count: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "notifications.readAll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            unread_count: number;
+                        };
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "notifications.read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["NotificationResource"];
+                        meta: string | {
+                            unread_count: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            404: components["responses"]["ModelNotFoundException"];
             /** @description Too many requests */
             429: {
                 headers: {
