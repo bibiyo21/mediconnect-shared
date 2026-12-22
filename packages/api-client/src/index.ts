@@ -19,12 +19,15 @@ export interface ApiErrorBody {
   message: string;
   errors: Record<string, string[]>;
   code: string;
+  reason_code?: string | null;
   request_id: string | null;
 }
 
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** The rule behind `code`, when the API names one (`accreditation_exists`, ...). */
+  readonly reasonCode: string | null;
   readonly errors: Record<string, string[]>;
   readonly requestId: string | null;
 
@@ -33,6 +36,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.code = body?.code ?? 'UNKNOWN';
+    this.reasonCode = body?.reason_code ?? null;
     this.errors = body?.errors ?? {};
     this.requestId = body?.request_id ?? null;
   }
