@@ -984,8 +984,9 @@ export interface paths {
          * Ask for a two-person action
          * @description `CLOSE` an entry without a usable amount (`amount` 0) after checking with the provider; `RESEND` a set-aside return the provider
          *     refused (`status` `FAILED`); `MANUAL_RETURN` to record that it went back another way, with `method`, `reference`, `returned_on`
-         *     and `proof`; `HANDLED_OUTSIDE` for a refund flagged `RETURNED_TWICE` or `REPORTED_AFTER_HANDLED`, or an entry
-         *     whose named amount cannot be booked, with the outside `reference` and `returned_on` (nothing is posted or sent). Nothing happens until a different person approves. Needs a fresh step-up and an `Idempotency-Key`. 409 `reason_code`:
+         *     and `proof`; `HANDLED_OUTSIDE` for a refund flagged `RETURNED_TWICE` (not while a return is still on its way) or
+         *     `REPORTED_AFTER_HANDLED`, or an entry, open or closed, whose named amount cannot be booked, with the outside `reference` and `returned_on`
+         *     (nothing is posted and no money is sent; the patient of an open entry is told once that the check is complete). Nothing happens until a different person approves. Needs a fresh step-up and an `Idempotency-Key`. 409 `reason_code`:
          *     `not_applicable`, `action_pending`, `amount_received`, `amount_reported`, `provider_has_refund` or `payment_not_refundable`.
          */
         post: operations["adminRefunds.requestAction"];
@@ -1008,7 +1009,8 @@ export interface paths {
          * Approve a two-person action
          * @description Not your own request. A manual return needs its proof `CLEAN`. The provider is asked again first. Needs a fresh step-up, a
          *     `reason` and an `Idempotency-Key`. 409 `reason_code`: `already_decided`, `proof_not_available`, `not_applicable`,
-         *     `amount_received`, `amount_reported`, `provider_has_refund`, `payment_not_refundable` or `requester_not_eligible` (the maker was
+         *     `amount_received`, `amount_reported`, `amount_changed` (the provider names another amount than when a `HANDLED_OUTSIDE` request was made:
+         *     reject it and ask again), `provider_has_refund`, `payment_not_refundable` or `requester_not_eligible` (the maker was
          *     suspended, lost the permission or got a part in the money: reject the request and ask again) or `new_return` (another return appeared
          *     since a `HANDLED_OUTSIDE` request: reject it and ask again).
          */
@@ -1537,7 +1539,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record a no-show (clinic or doctor), only after the late grace period. Needs an `Idempotency-Key` */
+        /** Record a no-show (clinic or doctor), only after the late grace period. Not yet for an online visit (409 reason_code `join_not_proven`). Needs an `Idempotency-Key` */
         post: operations["appointments.noShow"];
         delete?: never;
         options?: never;
@@ -2086,7 +2088,8 @@ export interface paths {
          *     The doctor must be stored IN at this location, and no other consultation of the doctor may be IN_PROGRESS. A repeat answers 200.
          *     Errors: 409 DOCTOR_NOT_AVAILABLE (reason_code: checked_out, on_break, unavailable, not_checked_in, no_assignment, doctor_not_active or
          *     location_not_active), QUEUE_CLOSED
-         *     (reason_code: not_today), ACTIVE_CONSULTATION, INVALID_STATE_TRANSITION (errors.status), CONCURRENT_MODIFICATION (retry with a NEW key)
+         *     (reason_code: not_today), ACTIVE_CONSULTATION, INVALID_STATE_TRANSITION (errors.status; an online consultation also reason_code
+         *     window_closed once joining has closed), CONCURRENT_MODIFICATION (retry with a NEW key)
          */
         post: operations["consultationLifecycle.resume"];
         delete?: never;
@@ -6364,6 +6367,13 @@ export interface components {
                     amount: number;
                     formatted: string;
                 }[];
+                /** @description What the provider's statement shows and the books do not, for refunds requested in the period (D-10g): returns after the first, and named amounts that were not booked. `formatted` is null when the provider named no usable currency. */
+                outside_books: {
+                    currency: string;
+                    count: number;
+                    amount: number;
+                    formatted: string | null;
+                }[];
                 /** @description Payments recorded in the period that clinics took at their desks, voided ones left out. The platform never held this money. `commission_owed` is what clinics owe on them, not money received; null when withheld. For a doctor who also manages a clinic it covers the managed locations only, while `collected` also includes the doctor's own visits elsewhere: the two are not a rate. */
                 clinic_payments: {
                     currency: string;
@@ -6846,7 +6856,7 @@ export interface components {
              * @description Why `needs_review_at` is set.
              * @enum {string|null}
              */
-            review_reason: "RETURNED_TWICE" | "UNCONFIRMED" | "REFUSED" | "PROVIDER_NOT_CONFIGURED" | "DOCTOR_ALREADY_PAID" | "DOCTOR_PAYABLE_NEGATIVE" | "REJECTION_RECORDED" | "REPORTED_AFTER_HANDLED" | null;
+            review_reason: "RETURNED_TWICE" | "UNCONFIRMED" | "REFUSED" | "PROVIDER_NOT_CONFIGURED" | "DOCTOR_ALREADY_PAID" | "DOCTOR_PAYABLE_NEGATIVE" | "REJECTION_RECORDED" | "REPORTED_AFTER_HANDLED" | "REPORTED_AFTER_CLOSE" | null;
             /** @description What the provider reported for an entry whose amount cannot be booked (`amount` 0). Such an entry cannot be closed. */
             provider_reported: {
                 amount: number;
@@ -6854,7 +6864,7 @@ export interface components {
             } | null;
             /** @description Set when Finance handled a second return, or an amount that cannot be booked, outside the system. */
             handled_outside_at: string | null;
-            /** @description What the books do not show against the provider's statement: the returns after the first, or the amount named for an entry that was not booked. */
+            /** @description What the books do not show against the provider's statement: the returns after the first, or the amount named for an entry that was not booked (once handled, the amount that was handled). A return counts once it is sent. */
             outside_books: {
                 amount: number;
                 currency: string;
@@ -6890,6 +6900,10 @@ export interface components {
                 reference: string | null;
                 returned_on: string | null;
                 proof_scan_status: string | null;
+                provider_reported: {
+                    amount: number;
+                    currency: string;
+                } | null;
                 requested_by: string;
                 requested_at: string;
                 decided_by: string | null;
@@ -14621,7 +14635,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (the appointment is not CONFIRMED or CHECKED_IN; reason_code within_grace before the late grace ends), or CONCURRENT_MODIFICATION (retry). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (the appointment is not CONFIRMED or CHECKED_IN; reason_code within_grace before the late grace ends; reason_code join_not_proven for an online visit, until joining is recorded), or CONCURRENT_MODIFICATION (retry). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16544,7 +16558,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description DOCTOR_NOT_AVAILABLE (reason_code: checked_out, on_break, unavailable or not_checked_in: the doctor is not stored IN at this location; no_assignment, doctor_not_active or location_not_active: the doctor is no longer assigned, or the doctor or location is no longer active), QUEUE_CLOSED (reason_code: not_today: the walk-in queue is not today's), ACTIVE_CONSULTATION (another consultation of the doctor is in progress), INVALID_STATE_TRANSITION (errors.status), or CONCURRENT_MODIFICATION (retry with a NEW key). A repeat is a 200. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description DOCTOR_NOT_AVAILABLE (reason_code: checked_out, on_break, unavailable or not_checked_in: the doctor is not stored IN at this location; no_assignment, doctor_not_active or location_not_active: the doctor is no longer assigned, or the doctor or location is no longer active), QUEUE_CLOSED (reason_code: not_today: the walk-in queue is not today's), ACTIVE_CONSULTATION (another consultation of the doctor is in progress), INVALID_STATE_TRANSITION (errors.status), or CONCURRENT_MODIFICATION (retry with a NEW key). An online consultation instead gives INVALID_STATE_TRANSITION with reason_code window_closed once joining has closed. A repeat is a 200. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
