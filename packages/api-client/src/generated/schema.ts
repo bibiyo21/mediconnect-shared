@@ -6310,9 +6310,11 @@ export interface components {
             under_review: boolean;
             /** @description True when a new payment of this appointment can be started now: it waits for payment, its time is held, no payment is open and none is being checked. */
             can_start_payment: boolean;
+            /** @description True while the payment is open but you asked to cancel it: no link is given. `POST /payments` with the same method goes on with it. */
+            cancel_requested: boolean;
             expires_at: string;
             paid_at: string | null;
-            /** @description Where to send the payer while the payment is open. Coming back from it proves nothing: poll the payment. */
+            /** @description Where to send the payer while the payment is open; null while `cancel_requested`. Coming back from it proves nothing: poll the payment. */
             next_action: {
                 /** @enum {string} */
                 type: "REDIRECT" | "DEEP_LINK" | "NONE";
@@ -6960,6 +6962,8 @@ export interface components {
                 id: string;
                 email: string;
             };
+            /** @description When the two-step sign-in of this account was last reset; null when never. Ask why before approving a role after a recent reset. */
+            target_mfa_reset_at: string | null;
             /** @description The person who made the request. */
             requested_by: {
                 id: string;
@@ -16892,9 +16896,11 @@ export interface operations {
     "dependents.store": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
                 "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -16916,6 +16922,15 @@ export interface operations {
                         meta: string;
                         message: null;
                     };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["AuthenticationException"];
@@ -22343,9 +22358,11 @@ export interface operations {
     "roleGrantRequests.store": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
                 "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -22370,8 +22387,26 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such account or request. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -22451,9 +22486,11 @@ export interface operations {
     "roleGrantRequests.approve": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
                 "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
             };
             path: {
                 id: string;
@@ -22480,8 +22517,26 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such account or request. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -22509,9 +22564,11 @@ export interface operations {
     "roleGrantRequests.reject": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
                 "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
             };
             path: {
                 id: string;
@@ -22538,8 +22595,26 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such account or request. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -22567,9 +22642,11 @@ export interface operations {
     "roleGrantRequests.cancel": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
                 "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
             };
             path: {
                 id: string;
@@ -22596,8 +22673,26 @@ export interface operations {
                     };
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such account or request. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -23360,8 +23455,10 @@ export interface operations {
                         data: {
                             user: components["schemas"]["AccountResource"];
                             device_id: string;
+                            /** @description `setup_url`: where to set two-step sign-in up, when it is required and the address is configured. */
                             mfa: {
                                 setup_required: boolean;
+                                setup_url: string | null;
                             };
                             tokens: {
                                 /** @constant */
@@ -23425,8 +23522,10 @@ export interface operations {
                         data: {
                             user: components["schemas"]["AccountResource"];
                             device_id: string;
+                            /** @description `setup_url`: where to set two-step sign-in up, when it is required and the address is configured. */
                             mfa: {
                                 setup_required: boolean;
+                                setup_url: string | null;
                             };
                             tokens: {
                                 /** @constant */
@@ -23479,8 +23578,10 @@ export interface operations {
                         success: boolean;
                         data: {
                             device_id: string;
+                            /** @description `setup_url`: where to set two-step sign-in up, when it is required and the address is configured. */
                             mfa: {
                                 setup_required: boolean;
+                                setup_url: string | null;
                             };
                             tokens: {
                                 /** @constant */
@@ -23635,9 +23736,11 @@ export interface operations {
     "rbac.staffMfaReset": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
                 "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
             };
             path: {
                 userId: string;
@@ -23658,8 +23761,26 @@ export interface operations {
                     "application/json": string;
                 };
             };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no such account or request. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
