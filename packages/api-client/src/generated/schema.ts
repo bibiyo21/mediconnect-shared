@@ -914,7 +914,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List refunds of one status (default REQUESTED), oldest first */
+        /**
+         * List refunds of one status (default REQUESTED), oldest first, or with `needs_review` those waiting for a look. `meta.needs_review_count`
+         *     counts all of them. `outside_books` lists those that explain a difference to the provider's statement, handled or not (D-10g)
+         */
         get: operations["adminRefunds.index"];
         put?: never;
         post?: never;
@@ -981,8 +984,9 @@ export interface paths {
          * Ask for a two-person action
          * @description `CLOSE` an entry without a usable amount (`amount` 0) after checking with the provider; `RESEND` a set-aside return the provider
          *     refused (`status` `FAILED`); `MANUAL_RETURN` to record that it went back another way, with `method`, `reference`, `returned_on`
-         *     and `proof`. Nothing happens until a different person approves. Needs a fresh step-up and an `Idempotency-Key`. 409 `reason_code`:
-         *     `not_applicable`, `action_pending`, `amount_received`, `provider_has_refund` or `payment_not_refundable`.
+         *     and `proof`; `HANDLED_OUTSIDE` for a refund flagged `RETURNED_TWICE` or `REPORTED_AFTER_HANDLED`, or an entry
+         *     whose named amount cannot be booked, with the outside `reference` and `returned_on` (nothing is posted or sent). Nothing happens until a different person approves. Needs a fresh step-up and an `Idempotency-Key`. 409 `reason_code`:
+         *     `not_applicable`, `action_pending`, `amount_received`, `amount_reported`, `provider_has_refund` or `payment_not_refundable`.
          */
         post: operations["adminRefunds.requestAction"];
         delete?: never;
@@ -1004,7 +1008,9 @@ export interface paths {
          * Approve a two-person action
          * @description Not your own request. A manual return needs its proof `CLEAN`. The provider is asked again first. Needs a fresh step-up, a
          *     `reason` and an `Idempotency-Key`. 409 `reason_code`: `already_decided`, `proof_not_available`, `not_applicable`,
-         *     `amount_received`, `provider_has_refund` or `payment_not_refundable`.
+         *     `amount_received`, `amount_reported`, `provider_has_refund`, `payment_not_refundable` or `requester_not_eligible` (the maker was
+         *     suspended, lost the permission or got a part in the money: reject the request and ask again) or `new_return` (another return appeared
+         *     since a `HANDLED_OUTSIDE` request: reject it and ask again).
          */
         post: operations["adminRefunds.approveAction"];
         delete?: never;
@@ -1039,7 +1045,7 @@ export interface paths {
         };
         /**
          * Download the proof of a manual return
-         * @description Only after it passed the malware scan. Audited.
+         * @description Only after it passed the malware scan, and not for someone with a part in the booking or the money. Audited.
          */
         get: operations["adminRefunds.proof"];
         put?: never;
@@ -1511,7 +1517,7 @@ export interface paths {
          * Mark the visit completed (the treating doctor, or clinic staff of its location)
          * @description Needs an `Idempotency-Key`. Only from CHECKED_IN or IN_PROGRESS; it sets COMPLETED once, tells the patient, and starts the doctor's payout
          *     hold from this moment. Send `expected_status` (the status you last saw) to act only if it is still that. `409 INVALID_STATE_TRANSITION`
-         *     with reason_code `not_completable` (CONFIRMED, CANCELLED, NO_SHOW, COMPLETED and the rest; `errors.current_status` is the status now) or
+         *     with reason_code `end_consultation` (an online visit is completed by ending its consultation), `not_completable` (CONFIRMED, CANCELLED, NO_SHOW, COMPLETED and the rest; `errors.current_status` is the status now) or
          *     `appointment_status_changed` (the expected status differs; nothing changed); `409 CONCURRENT_MODIFICATION`: retry with the same key.
          *     404 when the caller has no standing at the appointment, 403 when they can see it but may not complete it.
          */
@@ -1998,8 +2004,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start a walk-in consultation
-         * @description Only the consultation's own doctor may start it (403 otherwise; 404 for anyone with no standing). The doctor must be checked in at this
+         * Start a consultation
+         * @description An appointment's (online) consultation: from 15 minutes before the visit until 30 minutes after its planned end, appointment
+         *     `CONFIRMED` or `CHECKED_IN`; the appointment becomes `IN_PROGRESS`. No check-in or presence is needed. 409 INVALID_STATE_TRANSITION
+         *     (reason_code too_early, window_closed or invalid_transition), DOCTOR_NOT_AVAILABLE (doctor_not_active), ACTIVE_CONSULTATION.
+         *     The walk-in rules follow.
+         *
+         *     Only the consultation's own doctor may start it (403 otherwise; 404 for anyone with no standing). The doctor must be checked in at this
          *     location (IN, not on break or unavailable). The entry must be CALLED, the queue today's, and the assignment active. Starting grants the
          *     patient's care relationship to the doctor, for the rest of the visit's local day plus the configured days. A guest gets no grant.
          *     Errors: 409 DOCTOR_NOT_AVAILABLE (reason_code checked_out, on_break, unavailable, not_checked_in, no_assignment, doctor_not_active or
@@ -2024,8 +2035,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * End a walk-in consultation
-         * @description Only the consultation's own doctor may end it. Ending never depends on presence: the doctor may end while on break or unavailable. The
+         * End a consultation
+         * @description An appointment's consultation also completes the appointment, which starts the doctor's payout wait; not before the booked start
+         *     (409 reason_code before_start). The walk-in rules follow.
+         *
+         *     Only the consultation's own doctor may end it. Ending never depends on presence: the doctor may end while on break or unavailable. The
          *     duration is recorded in whole seconds and the care relationship is kept until its access window closes.
          *     Errors: 409 INVALID_STATE_TRANSITION (errors.status), CONCURRENT_MODIFICATION (retry with a NEW key).
          */
@@ -2046,7 +2060,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Interrupt a running walk-in consultation (IN_PROGRESS to INTERRUPTED). Only the consultation's own doctor, with consultations.end.
+         * Interrupt a running consultation (IN_PROGRESS to INTERRUPTED; an online appointment follows). Only the consultation's own doctor, with consultations.end.
          *     Never refused on presence. The entry stays IN_CONSULTATION, the care relationship is untouched, and the doctor is not BUSY while
          *     interrupted. A repeat answers 200 with no write.
          *     Errors: 409 INVALID_STATE_TRANSITION (errors.status), CONCURRENT_MODIFICATION (retry with a NEW key)
@@ -2068,7 +2082,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Resume an interrupted walk-in consultation (INTERRUPTED to IN_PROGRESS). Only the consultation's own doctor, with consultations.start.
+         * Resume an interrupted consultation (INTERRUPTED to IN_PROGRESS; an online one needs no presence, but joining must still be open). Only the consultation's own doctor, with consultations.start.
          *     The doctor must be stored IN at this location, and no other consultation of the doctor may be IN_PROGRESS. A repeat answers 200.
          *     Errors: 409 DOCTOR_NOT_AVAILABLE (reason_code: checked_out, on_break, unavailable, not_checked_in, no_assignment, doctor_not_active or
          *     location_not_active), QUEUE_CLOSED
@@ -6828,6 +6842,23 @@ export interface components {
             decision_note: string | null;
             /** @description Set when the platform stopped by itself and a person must reconcile it. */
             needs_review_at: string | null;
+            /**
+             * @description Why `needs_review_at` is set.
+             * @enum {string|null}
+             */
+            review_reason: "RETURNED_TWICE" | "UNCONFIRMED" | "REFUSED" | "PROVIDER_NOT_CONFIGURED" | "DOCTOR_ALREADY_PAID" | "DOCTOR_PAYABLE_NEGATIVE" | "REJECTION_RECORDED" | "REPORTED_AFTER_HANDLED" | null;
+            /** @description What the provider reported for an entry whose amount cannot be booked (`amount` 0). Such an entry cannot be closed. */
+            provider_reported: {
+                amount: number;
+                currency: string;
+            } | null;
+            /** @description Set when Finance handled a second return, or an amount that cannot be booked, outside the system. */
+            handled_outside_at: string | null;
+            /** @description What the books do not show against the provider's statement: the returns after the first, or the amount named for an entry that was not booked. */
+            outside_books: {
+                amount: number;
+                currency: string;
+            } | null;
             /** @description Codes and times of the cancelled booking; null when the booking is not cancelled. */
             cancellation: {
                 /** @enum {string|null} */
@@ -6846,9 +6877,27 @@ export interface components {
             /** @description Set when the money went back another way than through the payment provider. */
             returned_manually_at: string | null;
             /** @description Two-person actions you may ask for now. */
-            available_actions: ("CLOSE" | "RESEND" | "MANUAL_RETURN")[];
+            available_actions: ("CLOSE" | "RESEND" | "MANUAL_RETURN" | "HANDLED_OUTSIDE")[];
             /** @description Two-person actions asked for so far, oldest first. */
-            actions: unknown[];
+            actions: {
+                id: string;
+                /** @enum {string} */
+                action: "CLOSE" | "RESEND" | "MANUAL_RETURN" | "HANDLED_OUTSIDE";
+                /** @enum {string} */
+                status: "PENDING" | "APPROVED" | "REJECTED";
+                reason: string;
+                method: string | null;
+                reference: string | null;
+                returned_on: string | null;
+                proof_scan_status: string | null;
+                requested_by: string;
+                requested_at: string;
+                decided_by: string | null;
+                decided_at: string | null;
+                decision_note: string | null;
+                can_approve: boolean;
+                can_reject: boolean;
+            }[];
         };
         /** RegisterDeviceTokenRequest */
         RegisterDeviceTokenRequest: {
@@ -6985,11 +7034,11 @@ export interface components {
         };
         /**
          * RequestRefundActionRequest
-         * @description Ask for a two-person action (D-10e, D-10f). `multipart/form-data` for a manual return, which carries its proof.
+         * @description Ask for a two-person action (D-10e, D-10f, D-10g). `multipart/form-data` for a manual return, which carries its proof.
          */
         RequestRefundActionRequest: {
             /** @enum {string} */
-            action: "CLOSE" | "RESEND" | "MANUAL_RETURN";
+            action: "CLOSE" | "RESEND" | "MANUAL_RETURN" | "HANDLED_OUTSIDE";
             /** @description What you checked with the provider, or why. */
             reason: string;
             /**
@@ -6997,11 +7046,11 @@ export interface components {
              * @enum {string}
              */
             method?: "BANK_TRANSFER" | "E_WALLET" | "CASH" | "CHECK" | "OTHER";
-            /** @description The bank's or wallet's transaction reference. */
+            /** @description The bank's or wallet's transaction reference; for `HANDLED_OUTSIDE`, the outside record of how it was settled. */
             reference?: string;
             /**
              * Format: date
-             * @description The day the money was sent (YYYY-MM-DD, Asia/Manila), not in the future.
+             * @description The day the money was sent, or the matter was settled outside (YYYY-MM-DD, Asia/Manila), not in the future.
              */
             returned_on?: string;
             /**
@@ -7973,6 +8022,18 @@ export interface components {
         };
         /** @description Not found */
         ModelNotFoundException: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @description Error overview. */
+                    message: string;
+                };
+            };
+        };
+        /** @description Not found */
+        NotFoundHttpException: {
             headers: {
                 [name: string]: unknown;
             };
@@ -12283,6 +12344,10 @@ export interface operations {
     "adminRefunds.index": {
         parameters: {
             query?: {
+                /** @description `1`: only refunds a person must look at, of any status (or of `status` when given), longest waiting first. */
+                needs_review?: boolean;
+                /** @description `1`: only refunds that explain a difference to the provider's statement (returned twice, handled outside, or an amount that cannot be booked). */
+                outside_books?: boolean;
                 status?: "REQUESTED" | "APPROVED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "REJECTED" | "CLOSED";
                 page?: number;
                 per_page?: number;
@@ -12309,6 +12374,7 @@ export interface operations {
                             per_page: number;
                             total: number;
                             last_page: number;
+                            needs_review_count: number;
                         };
                         message: null;
                     };
@@ -12554,6 +12620,7 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            404: components["responses"]["NotFoundHttpException"];
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -12623,6 +12690,7 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            404: components["responses"]["NotFoundHttpException"];
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -12692,6 +12760,7 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            404: components["responses"]["NotFoundHttpException"];
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -12744,6 +12813,7 @@ export interface operations {
             };
             401: components["responses"]["AuthenticationException"];
             403: components["responses"]["AuthorizationException"];
+            404: components["responses"]["NotFoundHttpException"];
             /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
@@ -14470,7 +14540,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code not_completable: the appointment is not CHECKED_IN or IN_PROGRESS, including a repeat after it is COMPLETED; reason_code appointment_status_changed: expected_status differs; both carry errors.current_status), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (reason_code not_completable: the appointment is not CHECKED_IN or IN_PROGRESS, including a repeat after it is COMPLETED; reason_code appointment_status_changed: expected_status differs; reason_code end_consultation: an online visit is completed by ending its consultation; all carry errors.current_status), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16234,7 +16304,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description DOCTOR_NOT_AVAILABLE (reason_code: checked_out, on_break, unavailable, not_checked_in, no_assignment, doctor_not_active or location_not_active: the doctor is not stored IN at this location, or the doctor or location is not active), QUEUE_CLOSED (reason_code: closed or not_today), INVALID_STATE_TRANSITION (errors.status: the consultation or the entry is not in a state that allows the start), ACTIVE_CONSULTATION (the doctor already has a consultation in progress), or CONCURRENT_MODIFICATION (retry with a NEW key). A repeat of a start that already happened is a 200, not a 409. A doctor's own patient profile is refused with 403. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description DOCTOR_NOT_AVAILABLE (reason_code: checked_out, on_break, unavailable, not_checked_in, no_assignment, doctor_not_active or location_not_active: the doctor is not stored IN at this location, or the doctor or location is not active), QUEUE_CLOSED (reason_code: closed or not_today), INVALID_STATE_TRANSITION (errors.status: the consultation or the entry is not in a state that allows the start), ACTIVE_CONSULTATION (the doctor already has a consultation in progress), or CONCURRENT_MODIFICATION (retry with a NEW key). An online consultation instead gives INVALID_STATE_TRANSITION with reason_code too_early or window_closed outside the joining times. A repeat of a start that already happened is a 200, not a 409. A doctor's own patient profile is refused with 403. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16314,7 +16384,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (the consultation is not IN_PROGRESS or INTERRUPTED; errors.status), or CONCURRENT_MODIFICATION (retry with a NEW key). Ending never refuses on presence. A repeat of an end that already happened is a 200, not a 409. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (the consultation is not IN_PROGRESS or INTERRUPTED; errors.status), or CONCURRENT_MODIFICATION (retry with a NEW key). Ending never refuses on presence. An online consultation cannot end before the booked start (reason_code before_start). A repeat of an end that already happened is a 200, not a 409. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
