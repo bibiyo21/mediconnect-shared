@@ -2567,6 +2567,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Start setting up two-step verification
+         * @description Needs the current password (422 `current_password`). Refused with 409 while it is already on.
+         */
         post: operations["mfa.setup"];
         delete?: never;
         options?: never;
@@ -2604,6 +2608,27 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["mfa.stepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mfa/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make new recovery codes
+         * @description Needs the current password and a fresh step-up. The old codes stop working. The new ones are in this answer only: if it is lost,
+         *     make another set.
+         */
+        post: operations["mfa.recoveryCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3086,7 +3111,8 @@ export interface paths {
          * Pay for an appointment
          * @description Needs an `Idempotency-Key`. For your own or your dependant's PENDING_PAYMENT appointment. The amount is the booked fee. The time is
          *     held a little longer, once, while the payment is open. Send the payer to `next_action.url`, then poll the payment. Starting again
-         *     with the same method returns the open payment.
+         *     with the same method returns the open payment
+         *     and takes back an earlier cancel of it.
          */
         post: operations["payments.store"];
         delete?: never;
@@ -3163,7 +3189,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The current payment of an appointment, for polling after the redirect. 404 when no payment was started */
+        /**
+         * The payment that counts for an appointment, for polling after the redirect
+         * @description Money that was taken and stays, else money Finance is checking, else the open payment, else money that is going back, else the
+         *     newest try. `can_start_payment` says whether `POST /payments` can start a new one now. 404 when no payment was started.
+         */
         get: operations["payments.forAppointment"];
         put?: never;
         post?: never;
@@ -4022,6 +4052,29 @@ export interface paths {
         get: operations["specialties.specialties"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{userId}/mfa-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset the two-step verification of a staff member who lost it
+         * @description An active SUPER_ADMIN with `security.manage_sessions`, a fresh step-up, a `reason` and an `Idempotency-Key`; never yourself. All the
+         *     account's sessions end and its next sign-in must set two-step verification up again. For a FINANCE_OFFICER or SUPER_ADMIN account
+         *     this answers 202 with a request that a different SUPER_ADMIN must approve within 72 hours. 409 `mfa_not_enrolled` or
+         *     `request_already_pending`; 422 `not_staff` or `own_account`.
+         */
+        post: operations["rbac.staffMfaReset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5540,6 +5593,13 @@ export interface components {
          * @enum {string}
          */
         CredentialType: "PRC_ID" | "SPECIALTY_BOARD" | "DIPLOMA" | "OTHER";
+        /**
+         * CurrentPasswordRequest
+         * @description Two-step sign-in changes ask for the current password again.
+         */
+        CurrentPasswordRequest: {
+            current_password: string;
+        };
         /** DecideCoverageCheckRequest */
         DecideCoverageCheckRequest: {
             /**
@@ -5729,6 +5789,8 @@ export interface components {
             /** @description Whether the doctor accepts HMOs for this service; coverage is never assumed (§12.10). */
             is_hmo_eligible: boolean;
             status: string;
+            /** @description Public service list only: patients can ask `/walk-ins/join-preview` about this service today. It is not a promise that the queue is open. */
+            accepts_walk_ins?: boolean;
             effective_from: string;
             effective_until: string | null;
         };
@@ -6246,6 +6308,8 @@ export interface components {
             appointment_status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
             /** @description True while money of a different amount than this payment is with Finance: no new payment can be started. False once it was returned. */
             under_review: boolean;
+            /** @description True when a new payment of this appointment can be started now: it waits for payment, its time is held, no payment is open and none is being checked. */
+            can_start_payment: boolean;
             expires_at: string;
             paid_at: string | null;
             /** @description Where to send the payer while the payment is open. Coming back from it proves nothing: poll the payment. */
@@ -6846,6 +6910,13 @@ export interface components {
             password: string;
             password_confirmation: string;
         };
+        /**
+         * ResetStaffMfaRequest
+         * @description POST /admin/users/{userId}/mfa-reset: why.
+         */
+        ResetStaffMfaRequest: {
+            reason: string;
+        };
         /** ResolveHmoSubmissionRequest */
         ResolveHmoSubmissionRequest: {
             /**
@@ -6877,10 +6948,11 @@ export interface components {
             /** @enum {string} */
             role: "FINANCE_OFFICER" | "SUPER_ADMIN";
             /**
-             * @description GRANT gives the role on approval; REVOKE removes it (SUPER_ADMIN only).
+             * @description GRANT gives the role on approval; REVOKE removes it (SUPER_ADMIN only); MFA_RESET resets the two-step sign-in of an account
+             *     holding the role (made by POST /admin/users/{id}/mfa-reset).
              * @enum {string}
              */
-            action: "GRANT" | "REVOKE";
+            action: "GRANT" | "REVOKE" | "MFA_RESET";
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
             /** @description The account whose role changes if the request is approved. */
@@ -18411,7 +18483,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrentPasswordRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -18438,6 +18514,19 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
                 };
             };
         };
@@ -18515,6 +18604,63 @@ export interface operations {
                         };
                         meta: string;
                         message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "mfa.recoveryCodes": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrentPasswordRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            recovery_codes: unknown[];
+                        };
+                        meta: string;
+                        /** @constant */
+                        message: "Store the new recovery codes somewhere safe. The old ones no longer work.";
                     };
                 };
             };
@@ -23472,6 +23618,58 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "rbac.staffMfaReset": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetStaffMfaRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
                 headers: {
