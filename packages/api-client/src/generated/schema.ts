@@ -6869,6 +6869,8 @@ export interface components {
                 amount: number;
                 currency: string;
             } | null;
+            /** @description How many submissions the provider still has on their way. Above 0, wait: do not settle anything outside the system yet. */
+            returns_on_their_way: number;
             /** @description Codes and times of the cancelled booking; null when the booking is not cancelled. */
             cancellation: {
                 /** @enum {string|null} */
