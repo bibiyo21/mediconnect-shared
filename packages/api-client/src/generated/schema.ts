@@ -2872,7 +2872,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark every notification read. Repeating it changes nothing */
+        /**
+         * Mark `up_to_id` and every older notification read. Newer ones stay unread. Repeating it changes nothing.
+         *     422 when the id is not one of your notifications: read the list again
+         */
         post: operations["notifications.readAll"];
         delete?: never;
         options?: never;
@@ -3019,6 +3022,28 @@ export interface paths {
          *     with the same method returns the open payment.
          */
         post: operations["payments.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an open payment, for example to pay with another method
+         * @description Needs an `Idempotency-Key`. Only the payer. The payment is CANCELLED only when the payment provider confirms it can no longer be
+         *     paid; it may also answer EXPIRED or FAILED, which is as final. The booking and its held time are not changed. Repeating it changes
+         *     nothing. 409 `payment_already_paid`, `payment_not_cancellable` (read the payment and try again) or `payment_under_review`.
+         */
+        post: operations["payments.cancel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5288,6 +5313,11 @@ export interface components {
              */
             payable_id: string;
             method: components["schemas"]["PaymentMethod"];
+            /**
+             * @description Which of your apps to return to after paying. The address itself is fixed on the server. Default: WEB for a browser session, APP otherwise.
+             * @enum {string}
+             */
+            client?: "APP" | "WEB";
         };
         /** CreatePayoutRequest */
         CreatePayoutRequest: {
@@ -5792,6 +5822,14 @@ export interface components {
                 app_version?: string | null;
             } | null;
         };
+        /** MarkAllReadRequest */
+        MarkAllReadRequest: {
+            /**
+             * Format: uuid
+             * @description The newest notification the person has seen (the first one in their list). It and every older one are marked read.
+             */
+            up_to_id: string;
+        };
         /** MarkPayoutPaidRequest */
         MarkPayoutPaidRequest: {
             /** @description The bank's reference of the transfer made by hand. Letters, digits and . _ / -; kept in upper case; one reference per payout. */
@@ -5929,6 +5967,16 @@ export interface components {
                 currency: string;
                 completed: number;
                 kept: number;
+            };
+            /** @description Earned, but the hold after the visit has not passed. Not part of `withdrawable`. */
+            on_hold: {
+                amount: number;
+                currency: string;
+            };
+            /** @description Your share of payments whose refund is not settled yet. Not part of `withdrawable`; some or all may be returned to the patient. */
+            open_refunds: {
+                amount: number;
+                currency: string;
             };
             /** @description The smallest payout. */
             minimum_amount: {
@@ -6085,6 +6133,8 @@ export interface components {
             status: "INITIATED" | "PENDING" | "AUTHORIZED" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "PARTIALLY_REFUNDED" | "REFUNDED";
             /** @enum {string} */
             appointment_status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
+            /** @description True when the amount received differs from this payment: Finance is checking it, and no new payment can be started. */
+            under_review: boolean;
             expires_at: string;
             paid_at: string | null;
             /** @description Where to send the payer while the payment is open. Coming back from it proves nothing: poll the payment. */
@@ -6497,6 +6547,11 @@ export interface components {
             refund_percent: number | null;
             /** @enum {string} */
             reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "SERVICE_ISSUE" | "ADMIN";
+            /**
+             * @description Why a payment was set aside for Finance; null for every other refund.
+             * @enum {string|null}
+             */
+            system_note: "DUPLICATE_PAYMENT" | "AMOUNT_MISMATCH" | null;
             /** @enum {string} */
             status: "REQUESTED" | "APPROVED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "REJECTED";
             /** @description The account that made the cancellation. */
@@ -17842,7 +17897,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkAllReadRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -17860,6 +17919,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
             /** @description Too many requests */
             429: {
                 headers: {
@@ -18282,6 +18342,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "payments.cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
                 };
             };
         };
