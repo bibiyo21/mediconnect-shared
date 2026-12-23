@@ -934,9 +934,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve a cancellation refund
-         * @description Needs a fresh step-up, a `reason` and an `Idempotency-Key`. Not for your own cancellation or money, or an appointment you or your clinic provide. The refund is then sent
-         *     to the payment provider; it is `SUCCEEDED` only when the provider says so.
+         * Approve a refund
+         * @description A cancellation refund, or money set aside for Finance (`system_note` `AMOUNT_MISMATCH` or `DUPLICATE_PAYMENT`), which returns the
+         *     full `amount` received. Needs a fresh step-up, a `reason` and an `Idempotency-Key`. Not for your own cancellation or money, or an
+         *     appointment you or your clinic provide. The refund is then sent to the payment provider; it is `SUCCEEDED` only when the provider
+         *     says so. A wrong-amount payment stays `under_review` until then.
          */
         post: operations["adminRefunds.approve"];
         delete?: never;
@@ -954,7 +956,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a cancellation refund. Final: no money moves. Same conditions as approving */
+        /**
+         * Reject a refund
+         * @description For a cancellation refund this is final: no money moves. Money set aside (`system_note` not null) must go back in full, so it
+         *     cannot be dismissed: the reason is recorded, `needs_review_at` is set and it stays `REQUESTED`. Same conditions as approving.
+         */
         post: operations["adminRefunds.reject"];
         delete?: never;
         options?: never;
@@ -3102,9 +3108,31 @@ export interface paths {
          * Cancel an open payment, for example to pay with another method
          * @description Needs an `Idempotency-Key`. Only the payer. The payment is CANCELLED only when the payment provider confirms it can no longer be
          *     paid; it may also answer EXPIRED or FAILED, which is as final. The booking and its held time are not changed. Repeating it changes
-         *     nothing. 409 `payment_already_paid`, `payment_not_cancellable` (read the payment and try again) or `payment_under_review`.
+         *     nothing. Money that still arrives on a payment you cancelled is refunded in full and confirms nothing. 409 `payment_already_paid`, `payment_not_cancellable` (read the payment and try again) or `payment_under_review`.
          */
         post: operations["payments.cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your newest payment, for the page the payment provider sends you back to
+         * @description The payment started last for your visits or your dependants'. `payable_id` is the appointment and `appointment_status` its state.
+         *     An unfinished payment is checked with the gateway first. Coming back proves nothing: read this until it is settled. 404 when no
+         *     payment was ever started.
+         */
+        get: operations["payments.latest"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6216,7 +6244,7 @@ export interface components {
             status: "INITIATED" | "PENDING" | "AUTHORIZED" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "PARTIALLY_REFUNDED" | "REFUNDED";
             /** @enum {string} */
             appointment_status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
-            /** @description True when the amount received differs from this payment: Finance is checking it, and no new payment can be started. */
+            /** @description True while money of a different amount than this payment is with Finance: no new payment can be started. False once it was returned. */
             under_review: boolean;
             expires_at: string;
             paid_at: string | null;
@@ -6634,7 +6662,7 @@ export interface components {
             /** @description The booking's doctor-cancel percentage the refund applies (a doctor cancellation only); null otherwise. */
             refund_percent: number | null;
             /** @enum {string} */
-            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "SERVICE_ISSUE" | "ADMIN";
+            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "PAYMENT_CANCELLED_BY_PAYER" | "SERVICE_ISSUE" | "ADMIN";
             /**
              * @description Why a payment was set aside for Finance; null for every other refund.
              * @enum {string|null}
@@ -20288,6 +20316,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "payments.latest": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PaymentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks payments.view. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no payment was ever started for the caller or their dependants. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
                 };
             };
         };
