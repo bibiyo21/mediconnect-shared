@@ -982,12 +982,13 @@ export interface paths {
         put?: never;
         /**
          * Ask for a two-person action
-         * @description `CLOSE` an entry without a usable amount (`amount` 0) after checking with the provider; `RESEND` a set-aside return the provider
-         *     refused (`status` `FAILED`); `MANUAL_RETURN` to record that it went back another way, with `method`, `reference`, `returned_on`
+         * @description `CLOSE` an entry without a usable amount (`amount` 0) after checking with the provider; `RESEND` a return the provider
+         *     refused (`status` `FAILED`: set aside, cancellation or system refund); `MANUAL_RETURN` to record that it went back another way, with `method`, `reference`, `returned_on`
          *     and `proof`; `HANDLED_OUTSIDE` for a refund flagged `RETURNED_TWICE` (not while a return is still on its way) or
          *     `REPORTED_AFTER_HANDLED`, or an entry, open or closed, whose named amount cannot be booked, with the outside `reference` and `returned_on`
          *     (nothing is posted and no money is sent; the patient of an open entry is told once that the check is complete). Nothing happens until a different person approves. Needs a fresh step-up and an `Idempotency-Key`. 409 `reason_code`:
-         *     `not_applicable`, `action_pending`, `amount_received`, `amount_reported`, `provider_has_refund` or `payment_not_refundable`.
+         *     `not_applicable`, `action_pending`, `amount_received`, `amount_reported`, `provider_has_refund`, `payment_not_refundable`, or
+         *     `doctor_already_paid` (a `MANUAL_RETURN` of a cancellation refund whose money may be in a payout).
          */
         post: operations["adminRefunds.requestAction"];
         delete?: never;
@@ -1012,7 +1013,8 @@ export interface paths {
          *     `amount_received`, `amount_reported`, `amount_changed` (the provider names another amount than when a `HANDLED_OUTSIDE` request was made:
          *     reject it and ask again), `provider_has_refund`, `payment_not_refundable` or `requester_not_eligible` (the maker was
          *     suspended, lost the permission or got a part in the money: reject the request and ask again) or `new_return` (another return appeared
-         *     since a `HANDLED_OUTSIDE` request: reject it and ask again).
+         *     since a `HANDLED_OUTSIDE` request: reject it and ask again) or
+         *     `doctor_already_paid` (a `MANUAL_RETURN` of a cancellation refund whose money may be in a payout).
          */
         post: operations["adminRefunds.approveAction"];
         delete?: never;
@@ -1888,6 +1890,38 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["clinicManagement.update"];
+        trace?: never;
+    };
+    "/clinics/{clinicId}/member-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["clinicMemberInvitations.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinicId}/member-invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["clinicMemberInvitations.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/clinics/{clinicId}/members": {
@@ -2777,6 +2811,54 @@ export interface paths {
         put?: never;
         /** Declines a pending invitation or ends an active assignment */
         post: operations["myAssignments.end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/clinic-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["myClinicInvitations.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/clinic-invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["myClinicInvitations.accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/clinic-invitations/{invitationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["myClinicInvitations.decline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4487,7 +4569,7 @@ export interface components {
         };
         /**
          * AddMemberRequest
-         * @description POST /clinics/{id}/members: an existing MediConnect account, by email or mobile.
+         * @description POST /clinics/{id}/members: an invitation to an email or mobile (HAG-125).
          */
         AddMemberRequest: {
             /** Format: email */
@@ -5190,6 +5272,18 @@ export interface components {
                 manage_staff: boolean;
                 manage_doctors: boolean;
             };
+        };
+        /** ClinicMemberInvitationResource */
+        ClinicMemberInvitationResource: {
+            id: string;
+            /** @description The email or mobile the clinic typed; null once withdrawn. */
+            contact: string | null;
+            member_role: string;
+            clinic_location_id: string | null;
+            /** @enum {string} */
+            status: "WAITING" | "WITHDRAWN";
+            invited_at: string;
+            expires_at: string;
         };
         /** ClinicPaymentResource */
         ClinicPaymentResource: {
@@ -6180,6 +6274,24 @@ export interface components {
             mfa_challenge_id: string;
             code?: string | null;
             recovery_code?: string | null;
+        };
+        /** MyClinicInvitationResource */
+        MyClinicInvitationResource: {
+            id: string;
+            clinic: {
+                id: string;
+                name: string;
+            };
+            /** @description Null = every location of the clinic. */
+            location: {
+                id: string;
+                name: string;
+            } | null;
+            member_role: string;
+            /** @enum {string} */
+            status: "PENDING" | "ACCEPTED" | "DECLINED";
+            invited_at: string;
+            expires_at: string;
         };
         /** MyDoctorProfileResource */
         MyDoctorProfileResource: {
@@ -15907,6 +16019,94 @@ export interface operations {
             422: components["responses"]["ValidationException"];
         };
     };
+    "clinicMemberInvitations.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                clinicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicMemberInvitationResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+        };
+    };
+    "clinicMemberInvitations.destroy": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                clinicId: string;
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicMemberInvitationResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     "clinicMembers.store": {
         parameters: {
             query?: never;
@@ -15950,6 +16150,18 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "clinicMembers.destroy": {
@@ -19280,6 +19492,130 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationException"];
+        };
+    };
+    "myClinicInvitations.index": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MyClinicInvitationResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+        };
+    };
+    "myClinicInvitations.accept": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MyClinicInvitationResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "myClinicInvitations.decline": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MyClinicInvitationResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "myCredentials.index": {
