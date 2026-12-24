@@ -1682,6 +1682,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clinics/{clinicId}/booking-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The booking settings in force
+         * @description Every location the caller manages (version 0 when never set), then every service mode that has settings of its own.
+         */
+        get: operations["clinicBookingPolicies.index"];
+        /**
+         * Save the booking settings of a location or service mode
+         * @description Adds a new version; earlier ones are kept and existing bookings are not changed. Needs an `Idempotency-Key`. 409
+         *     `CONCURRENT_MODIFICATION` when `expected_version` is not the current version.
+         */
+        put: operations["clinicBookingPolicies.update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinicId}/booking-policies/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The history of the booking settings
+         * @description Every version, newest first: who changed which setting, and when. This is the clinic's view of its own changes.
+         */
+        get: operations["clinicBookingPolicies.history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clinics/{clinicId}/doctor-assignments": {
         parameters: {
             query?: never;
@@ -4249,9 +4294,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reset the two-step verification of a staff member who lost it
+         * Reset the two-step sign-in of a staff member who lost it
          * @description An active SUPER_ADMIN with `security.manage_sessions`, a fresh step-up, a `reason` and an `Idempotency-Key`; never yourself. All the
-         *     account's sessions end and its next sign-in must set two-step verification up again. For a FINANCE_OFFICER or SUPER_ADMIN account
+         *     account's sessions end and its next sign-in must set two-step sign-in up again. For a FINANCE_OFFICER or SUPER_ADMIN account
          *     this answers 202 with a request that a different SUPER_ADMIN must approve within 72 hours. 409 `mfa_not_enrolled` or
          *     `request_already_pending`; 422 `not_staff` or `own_account`.
          */
@@ -4959,6 +5004,57 @@ export interface components {
              * @description The patient's saved HMO card. Required for HMO, refused for SELF_PAY.
              */
             hmo_membership_id?: string;
+        };
+        /** BookingPolicyResource */
+        BookingPolicyResource: {
+            /** @description CLINIC_LOCATION or SERVICE_MODE. */
+            scope_type: string;
+            scope_id: string;
+            clinic_location_id: string;
+            /** @description Send it back as `expected_version`. 0 = never set. */
+            version: number;
+            /** @description Null when never set. */
+            effective_from: string | null;
+            settings: components["schemas"]["BookingSettingsResource"];
+        };
+        /** BookingPolicyVersionResource */
+        BookingPolicyVersionResource: {
+            scope_type: string;
+            scope_id: string;
+            clinic_location_id: string;
+            version: number;
+            effective_from: string;
+            effective_until: string | null;
+            /** @description The user who saved it; null for a row the platform set up. */
+            changed_by: string | null;
+            /** @description The settings that differ from the version before. */
+            changed: string[];
+            settings: components["schemas"]["BookingSettingsResource"];
+        };
+        /** BookingSettingsResource */
+        BookingSettingsResource: {
+            /** @description AUTO or MANUAL. */
+            approval_mode: string | null;
+            pay_at_clinic: boolean | null;
+            /** @description CASH, CARD, BANK_TRANSFER, OTHER. */
+            desk_methods: string[] | null;
+            /** @description FREE, DEADLINE or NON_REFUNDABLE. */
+            cancellation_rule: string | null;
+            /** @description NONE, FIXED or PERCENT. */
+            reservation_fee_type: string | null;
+            reservation_fee_amount: number | null;
+            reservation_fee_basis_points: number | null;
+            reservation_fee_deductible: boolean | null;
+            /** @description STANDARD, REDUCED or WAIVED. */
+            followup_rule: string | null;
+            followup_basis_points: number | null;
+            /** @description FOLLOW_UP_SERVICES or ANY_SERVICE. */
+            followup_applies_to: string | null;
+            /** @description DOCTOR or CLINIC. */
+            followup_scope: string | null;
+            followup_window_days: number | null;
+            /** @description Read only; shown with a DEADLINE rule. */
+            free_cancellation_hours: number | null;
         };
         /**
          * BroadcastAuthRequest
@@ -7613,6 +7709,49 @@ export interface components {
             walkin_queue_id: string;
             /** @description Needed only when the target is at its capacity; without it the transfer is refused with CAPACITY_OVERRIDE_REQUIRED. */
             over_capacity_ack?: boolean;
+        };
+        /**
+         * UpdateBookingPolicyRequest
+         * @description PUT /clinics/{clinicId}/booking-policies. The settings sent replace the scope's settings; one left out is not set and inherits. The API
+         *     refuses what the database allows: a non-deductible fee (D-47) and a DOCTOR or PLATFORM row. Unknown keys are refused.
+         */
+        UpdateBookingPolicyRequest: {
+            /**
+             * @description A location, or one service mode (doctor, service and location) of this clinic.
+             * @enum {string}
+             */
+            scope_type: "CLINIC_LOCATION" | "SERVICE_MODE";
+            /** Format: uuid */
+            scope_id: string;
+            /** @description The version read last; 0 when the scope has none. A different current version is 409. */
+            expected_version: number;
+            /** @enum {string|null} */
+            approval_mode?: "AUTO" | "MANUAL" | null;
+            pay_at_clinic?: boolean | null;
+            desk_methods?: ("CASH" | "CARD" | "BANK_TRANSFER" | "OTHER")[] | null;
+            /**
+             * @description DEADLINE is accepted only where the hours are already set; they cannot be set here yet.
+             * @enum {string|null}
+             */
+            cancellation_rule?: "FREE" | "DEADLINE" | "NON_REFUNDABLE" | null;
+            /** @enum {string|null} */
+            reservation_fee_type?: "NONE" | "FIXED" | "PERCENT" | null;
+            /** @description Centavos. */
+            reservation_fee_amount?: number | null;
+            /** @description 2000 = 20% of the consultation fee. */
+            reservation_fee_basis_points?: number | null;
+            /** @description Must be true: a fee on top of the consultation fee is not available yet. */
+            reservation_fee_deductible?: boolean | null;
+            /** @enum {string|null} */
+            followup_rule?: "STANDARD" | "REDUCED" | "WAIVED" | null;
+            /** @description The share of the reservation fee a follow-up pays. */
+            followup_basis_points?: number | null;
+            /** @enum {string|null} */
+            followup_applies_to?: "FOLLOW_UP_SERVICES" | "ANY_SERVICE" | null;
+            /** @enum {string|null} */
+            followup_scope?: "DOCTOR" | "CLINIC" | null;
+            /** @description Days; empty means any earlier visit. */
+            followup_window_days?: number | null;
         };
         /**
          * UpdateClinicRequest
@@ -15355,6 +15494,230 @@ export interface operations {
                 };
             };
             /** @description INVALID_STATE_TRANSITION (reason_code accreditation_closed or document_limit), or CONCURRENT_MODIFICATION (retry). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicBookingPolicies.index": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                clinicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["BookingPolicyResource"][];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: a member of the clinic without clinics.manage_booking_policy, or (writing) a location outside the membership. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no active membership of this clinic, or the location or service mode is not an active one of this clinic. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicBookingPolicies.update": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                clinicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBookingPolicyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["BookingPolicyResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description NOT_FOUND: no active membership of this clinic, or the location or service mode is not an active one of this clinic. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicBookingPolicies.history": {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                clinicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["BookingPolicyVersionResource"][];
+                        meta: string | {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: a member of the clinic without clinics.manage_booking_policy, or (writing) a location outside the membership. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no active membership of this clinic, or the location or service mode is not an active one of this clinic. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
