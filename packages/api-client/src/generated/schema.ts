@@ -1335,7 +1335,8 @@ export interface paths {
          * Book an appointment from your hold
          * @description Needs an `Idempotency-Key`. With `accepted_terms`, `409 INVALID_STATE_TRANSITION` with reason_code `terms_changed` when the terms are
          *     no longer those, and nothing is booked: read them again and retry with a new key. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
-         *     one is CONFIRMED, or PENDING_CONFIRMATION until `confirm_by` when the accepted terms say `approval_mode` MANUAL. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
+         *     one is CONFIRMED, or PENDING_CONFIRMATION until `confirm_by` when the accepted terms say `approval_mode` MANUAL; a paid one then waits for the
+         *     clinic the same way once the payment is verified, and is not confirmed until the clinic approves it. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
          *     before or at the visit, and no answer cancels the visit. With `payment_choice` `CLINIC` (and terms that offer it) a priced self-pay
          *     appointment is booked like a free one, unpaid; 422 on `payment_choice` when the terms do not offer it, or the patient or account has
          *     too many upcoming appointments to pay at the clinic. With `RESERVATION_FEE` (same conditions) only the deductible reservation fee is
@@ -1408,6 +1409,8 @@ export interface paths {
          *     appointment that can no longer be cancelled; a patient cannot cancel once it has started or they are checked in (reason_code
          *     `patient_cancel_closed`). Send `expected_refund_eligibility` to cancel only if the outcome is still the one shown; otherwise
          *     reason_code `refund_changed` and nothing changes: read the appointment again, show the new outcome, and retry with a new key.
+         *     A clinic member or doctor whose own visit this is, or that of someone they act for, cancels as the patient: 403 for a clinic or
+         *     doctor reason.
          */
         post: operations["appointments.cancel"];
         delete?: never;
@@ -1456,7 +1459,7 @@ export interface paths {
          * Propose a new time (clinic or doctor)
          * @description Needs an `Idempotency-Key`. Nothing moves until the patient or guardian accepts. The time is held up to 24 hours, less for a near
          *     time, so that others can still book it if there is no answer. CONFIRMED appointments before their start; the same doctor, service and fee; one open proposal per
-         *     appointment (reason_code `proposal_open`).
+         *     appointment (reason_code `proposal_open`). 403 for the clinic or doctor of their own visit, or that of someone they act for.
          */
         post: operations["appointments.propose"];
         delete?: never;
@@ -1559,6 +1562,32 @@ export interface paths {
          *     is told. Refusals as for approve.
          */
         post: operations["appointments.decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/fee-waiver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Waive the reservation fee (the clinic manager of the location)
+         * @description Needs an `Idempotency-Key`. Only for a PENDING_PAYMENT booking that pays its reservation fee alone online (`payment_choice`
+         *     `RESERVATION_FEE`), while its time is held: it becomes CONFIRMED with nothing paid online and the whole consultation fee in
+         *     `due_at_clinic`, and an open payment is closed (money that still arrives is returned in full by Finance). It cannot be withdrawn.
+         *     404 while clinic booking settings are not switched on, or without standing; 403 without `appointments.waive_fee` at the location,
+         *     or for your own booking or that of someone you act for. `409 INVALID_STATE_TRANSITION` with reason_code `already_waived`,
+         *     `not_awaiting_payment`, `hold_expired`, `appointment_started` or `nothing_to_waive`; `409 CONCURRENT_MODIFICATION`: retry with the
+         *     same key.
+         */
+        post: operations["appointments.waiveFee"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1765,7 +1794,8 @@ export interface paths {
         };
         /**
          * The booking settings in force
-         * @description Every location the caller manages (version 0 when never set), then every service mode that has settings of its own.
+         * @description Every location the caller manages (version 0 when never set), then every service mode that has settings of its own. A change set to
+         *     start later is in `planned`, beside the settings in force now.
          */
         get: operations["clinicBookingPolicies.index"];
         /**
@@ -3457,7 +3487,8 @@ export interface paths {
         put?: never;
         /**
          * Pay for an appointment
-         * @description Needs an `Idempotency-Key`. For your own or your dependant's PENDING_PAYMENT appointment. The amount is the booked fee. The time is
+         * @description Needs an `Idempotency-Key`. For your own or your dependant's PENDING_PAYMENT appointment. The server sets the amount. Where the clinic approves by hand, payment sends the booking to it
+         *     (PENDING_CONFIRMATION); `409` with reason_code `approval_time_passed` when it no longer has the time to answer. The time is
          *     held a little longer, once, while the payment is open. Send the payer to `next_action.url`, then poll the payment. Starting again
          *     with the same method returns the open payment
          *     and takes back an earlier cancel of it.
@@ -4925,17 +4956,16 @@ export interface components {
                 currency: string;
             };
             /**
-             * @description Sent only for a booking whose accepted terms leave money for the clinic: paid at the clinic, or the reservation fee paid online
-             *     and the rest there. What is to be collected there, in minor units. For one paid at the clinic nothing was paid online and no
-             *     payment is expected: do not show it as paid or as waiting for a payment. 0 once the visit will not take place (CANCELLED,
-             *     EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
+             * @description Sent only for a booking with accepted terms: what is to be collected at the clinic, in minor units; 0 where all of it is paid
+             *     online. For one paid at the clinic nothing was paid online and no payment is expected: do not show it as paid or as waiting
+             *     for a payment. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
              */
             due_at_clinic?: {
                 amount: number;
                 currency: string;
             };
             /**
-             * @description Sent only for a booking that pays its reservation fee online: the money received for the visit and not returned, in minor
+             * @description Sent only for a booking with accepted terms that pays online, its reservation fee or everything: the money received for the visit and not returned, in minor
              *     units. Money still to be returned after a cancellation is counted until it has gone back. Null for a caller without
              *     `payments.view` on this appointment.
              */
@@ -4951,6 +4981,11 @@ export interface components {
                 amount: number;
                 currency: string;
             } | null;
+            /**
+             * @description The clinic's staff waived the reservation fee of this booking: nothing was to be paid online. Neither why nor who is told.
+             *     False for a reduction the clinic's follow-up rule gave.
+             */
+            reservation_fee_waived_by_clinic: boolean;
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
             /**
@@ -4958,6 +4993,12 @@ export interface components {
              *     unanswered, the booking then expires.
              */
             confirm_by?: string;
+            /**
+             * @description Sent only for an EXPIRED booking of a clinic that approves by hand: the clinic did not answer in time, or the payment came
+             *     too late for it to answer. Anything paid online is returned in full.
+             * @enum {string}
+             */
+            expiry_reason?: "CLINIC_DID_NOT_ANSWER" | "PAYMENT_TOO_LATE_FOR_CLINIC";
             /** @enum {string|null} */
             cancelled_by_party: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
             /** @description A reason code. */
@@ -5074,17 +5115,16 @@ export interface components {
                 currency: string;
             };
             /**
-             * @description Sent only for a booking whose accepted terms leave money for the clinic: paid at the clinic, or the reservation fee paid online
-             *     and the rest there. What is to be collected there, in minor units. For one paid at the clinic nothing was paid online and no
-             *     payment is expected: do not show it as paid or as waiting for a payment. 0 once the visit will not take place (CANCELLED,
-             *     EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
+             * @description Sent only for a booking with accepted terms: what is to be collected at the clinic, in minor units; 0 where all of it is paid
+             *     online. For one paid at the clinic nothing was paid online and no payment is expected: do not show it as paid or as waiting
+             *     for a payment. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
              */
             due_at_clinic?: {
                 amount: number;
                 currency: string;
             };
             /**
-             * @description Sent only for a booking that pays its reservation fee online: the money received for the visit and not returned, in minor
+             * @description Sent only for a booking with accepted terms that pays online, its reservation fee or everything: the money received for the visit and not returned, in minor
              *     units. Money still to be returned after a cancellation is counted until it has gone back. Null for a caller without
              *     `payments.view` on this appointment.
              */
@@ -5100,6 +5140,11 @@ export interface components {
                 amount: number;
                 currency: string;
             } | null;
+            /**
+             * @description The clinic's staff waived the reservation fee of this booking: nothing was to be paid online. Neither why nor who is told.
+             *     False for a reduction the clinic's follow-up rule gave.
+             */
+            reservation_fee_waived_by_clinic: boolean;
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
             /**
@@ -5107,6 +5152,12 @@ export interface components {
              *     unanswered, the booking then expires.
              */
             confirm_by?: string;
+            /**
+             * @description Sent only for an EXPIRED booking of a clinic that approves by hand: the clinic did not answer in time, or the payment came
+             *     too late for it to answer. Anything paid online is returned in full.
+             * @enum {string}
+             */
+            expiry_reason?: "CLINIC_DID_NOT_ANSWER" | "PAYMENT_TOO_LATE_FOR_CLINIC";
             /** @enum {string|null} */
             cancelled_by_party: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
             /** @description A reason code. */
@@ -5308,6 +5359,14 @@ export interface components {
             /** @description Null when never set. */
             effective_from: string | null;
             settings: components["schemas"]["BookingSettingsResource"];
+            /**
+             * @description Sent only when a change is set to start later: its start and the settings it will bring. `settings` above are the ones in force
+             *     now (none set, and `effective_from` null, when there are none yet).
+             */
+            planned?: {
+                from: string;
+                settings: components["schemas"]["BookingSettingsResource"];
+            };
         };
         /** BookingPolicyVersionResource */
         BookingPolicyVersionResource: {
@@ -5597,7 +5656,8 @@ export interface components {
             name: string;
             slug: string;
             description: string | null;
-            status: string;
+            /** @description Null in the answer to creating a clinic. */
+            status: string | null;
             organization: {
                 id: string;
                 name: string;
@@ -5785,8 +5845,8 @@ export interface components {
             status: "ACTIVE" | "SCHEDULED" | "ENDED";
             effective_from: string | null;
             effective_until: string | null;
-            reason: string;
-            created_by: string;
+            reason: string | null;
+            created_by: string | null;
             created_at: string | null;
         };
         /**
@@ -6398,9 +6458,15 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "already_waived" | "appointment_started" | "nothing_to_waive" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
             request_id: string | null;
         };
+        /**
+         * FeeWaiverReason
+         * @description Why a clinic manager waived a reservation fee (booking fees increment 12). Codes only: none says anything about the patient's health.
+         * @enum {string}
+         */
+        FeeWaiverReason: "FOLLOW_UP_VISIT" | "ONLINE_PAYMENT_NOT_POSSIBLE" | "CLINIC_ERROR" | "GOODWILL" | "OTHER";
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {
             /** Format: email */
@@ -6559,7 +6625,10 @@ export interface components {
                 amount: number;
                 currency: string;
             };
-            /** @description Empty when the patient has nothing to pay (a free or an HMO visit). `approval_mode` is on `CLINIC` only: it may differ from the booking's, which then applies to the other choices. */
+            /**
+             * @description Empty when the patient has nothing to pay (a free or an HMO visit). `approval_mode` is on `CLINIC`, and on every choice where the clinic approves by hand: it approves those too, after the
+             *     online payment. A choice without it takes the booking's `approval_mode`.
+             */
             payment_options: {
                 /** @enum {string} */
                 choice: "CLINIC" | "RESERVATION_FEE" | "FULL_ONLINE";
@@ -6967,8 +7036,9 @@ export interface components {
                 currency: string;
             };
             /**
-             * @description Sent only when the booking pays its reservation fee online and the rest at the clinic: what is still to be collected there, in
-             *     minor units; `amount` is the online part alone. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW).
+             * @description Sent only when the booking has accepted terms that pay online: what is still to be collected at the clinic, in minor units;
+             *     `amount` is the online part alone. 0 where all of it is paid online, and once the visit will not take place (CANCELLED,
+             *     EXPIRED, NO_SHOW).
              */
             due_at_clinic?: {
                 amount: number;
@@ -6978,6 +7048,11 @@ export interface components {
             status: "INITIATED" | "PENDING" | "AUTHORIZED" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "PARTIALLY_REFUNDED" | "REFUNDED";
             /** @enum {string} */
             appointment_status: "PENDING_PAYMENT" | "PENDING_CONFIRMATION" | "CONFIRMED" | "CHECKED_IN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | "NO_SHOW" | "INTERRUPTED";
+            /**
+             * @description Sent only when the booking expired because the clinic did not answer the request in time. The money is returned in full.
+             * @enum {string}
+             */
+            expiry_reason?: "CLINIC_DID_NOT_ANSWER" | "PAYMENT_TOO_LATE_FOR_CLINIC";
             /** @description True while money of a different amount than this payment is with Finance: no new payment can be started. False once it was returned. */
             under_review: boolean;
             /** @description True when a new payment of this appointment can be started now: it waits for payment, its time is held, no payment is open and none is being checked. */
@@ -7423,7 +7498,7 @@ export interface components {
             /** @description The booking's doctor-cancel percentage the refund applies (a doctor cancellation only); null otherwise. */
             refund_percent: number | null;
             /** @enum {string} */
-            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "PAYMENT_CANCELLED_BY_PAYER" | "SERVICE_ISSUE" | "ADMIN";
+            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "PAYMENT_CANCELLED_BY_PAYER" | "BOOKING_NOT_APPROVED" | "SERVICE_ISSUE" | "ADMIN";
             /**
              * @description Why a payment was set aside for Finance; null for every other refund.
              * @enum {string|null}
@@ -8472,6 +8547,13 @@ export interface components {
             /** @enum {string} */
             reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "CLINIC_REFUNDED" | "OTHER";
         };
+        /**
+         * WaiveFeeRequest
+         * @description A staff waiver: a listed reason, never free text. Whether the caller manages this appointment's location is judged on the locked row.
+         */
+        WaiveFeeRequest: {
+            reason_code: components["schemas"]["FeeWaiverReason"];
+        };
         /** WalkInEntryResource */
         WalkInEntryResource: {
             id: string;
@@ -8539,8 +8621,8 @@ export interface components {
             } | null;
             /** @description The consultation of this entry while it is CALLED or IN_CONSULTATION; null otherwise. Staff and doctor views only. */
             consultation_id: string | null;
-            guest_phone: string | null;
-            priority_note: string | null;
+            guest_phone?: string | null;
+            priority_note?: string | null;
         } | {
             id: string;
             /** @description The number the patient is told, for example `A-07`: a place in this queue, not an appointment. */
@@ -8628,7 +8710,7 @@ export interface components {
             doctor_profile_id: string;
             allow_patient_app_registration: boolean;
             cutoff_minutes_before_close: number;
-            number_prefix: string;
+            number_prefix: string | null;
             capacity_mode: string;
             /** @description How many times a called patient may be recalled before staff may mark a no-show. */
             recall_limit: number;
@@ -8733,7 +8815,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PublicAcceptedHmoResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -8789,7 +8871,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AcceptanceResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The acceptance was submitted for verification.";
                     };
@@ -8869,7 +8951,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AcceptanceResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -9013,7 +9095,7 @@ export interface operations {
                         data: {
                             deletion_scheduled_for: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Your account is scheduled for deletion. Sign in before then to keep it.";
                     };
@@ -9068,7 +9150,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AcceptanceResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -9136,7 +9218,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -9202,7 +9284,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -9343,7 +9425,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AcceptanceResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The acceptance was verified.";
                     };
@@ -9429,7 +9511,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The accreditation was verified.";
                     };
@@ -9515,7 +9597,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AcceptanceResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The acceptance was rejected.";
                     };
@@ -9601,7 +9683,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The accreditation was rejected.";
                     };
@@ -9689,7 +9771,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicPaymentRowResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -9749,7 +9831,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicBalanceResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -9810,7 +9892,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicSummaryResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -9858,7 +9940,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -9901,7 +9983,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CommissionRuleResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -9963,7 +10045,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CommissionRuleResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10030,7 +10112,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorSummaryResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -10076,7 +10158,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10116,7 +10198,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10160,7 +10242,7 @@ export interface operations {
                             url: string;
                             expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10205,7 +10287,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CredentialResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10250,7 +10332,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10295,7 +10377,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10340,7 +10422,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10385,7 +10467,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminDoctorResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10432,7 +10514,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoDuplicateResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -10585,7 +10667,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportBatchResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -10653,7 +10735,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportBatchResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "This file was already uploaded.";
                     };
@@ -10667,7 +10749,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportBatchResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The file was staged for review.";
                     };
@@ -10738,7 +10820,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportBatchResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -10812,7 +10894,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportRecordResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -10894,7 +10976,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportRecordResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The decision was recorded.";
                     };
@@ -10976,7 +11058,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportBatchResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The import was applied.";
                     };
@@ -11057,7 +11139,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoImportBatchResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The import was abandoned.";
                     };
@@ -11149,7 +11231,7 @@ export interface operations {
                                 [key: string]: number;
                             };
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The organizations were merged.";
                     };
@@ -11237,7 +11319,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoPlanResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -11312,7 +11394,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoPlanResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The plan was added.";
                     };
@@ -11399,7 +11481,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoPlanResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The plan was updated.";
                     };
@@ -11486,7 +11568,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoPlanResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The benefit was added.";
                     };
@@ -11644,7 +11726,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminHmoSubmissionResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -11717,10 +11799,10 @@ export interface operations {
                         success: boolean;
                         data: {
                             hmo: components["schemas"]["AdminHmoResource"];
-                            memberships_moved: string;
-                            memberships_skipped: string;
+                            memberships_moved: number;
+                            memberships_skipped: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The submission was approved.";
                     };
@@ -11807,10 +11889,10 @@ export interface operations {
                         success: boolean;
                         data: {
                             hmo: components["schemas"]["AdminHmoResource"];
-                            memberships_moved: string;
-                            memberships_skipped: string;
+                            memberships_moved: number;
+                            memberships_skipped: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The submission was resolved.";
                     };
@@ -12068,7 +12150,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminHmoResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -12138,7 +12220,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminHmoResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The organization was created.";
                     };
@@ -12209,7 +12291,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminHmoResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -12284,7 +12366,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminHmoResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The organization was updated.";
                     };
@@ -12373,7 +12455,7 @@ export interface operations {
                             id: string;
                             hmo_id: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The alias was added.";
                     };
@@ -12461,7 +12543,7 @@ export interface operations {
                             dependents: number;
                             security_events_24h: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -12504,7 +12586,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -12574,7 +12656,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -12669,7 +12751,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -12744,7 +12826,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -12837,7 +12919,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -12938,7 +13020,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13031,7 +13113,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RefundResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -13096,7 +13178,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RefundResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13181,7 +13263,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RefundResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13266,7 +13348,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RefundResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13336,7 +13418,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RefundResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13406,7 +13488,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RefundResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13538,7 +13620,7 @@ export interface operations {
                             }[];
                             open_zero_results: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13586,7 +13668,7 @@ export interface operations {
                             last_seen_at: string;
                             status: string;
                         }[];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -13639,7 +13721,7 @@ export interface operations {
                             last_seen_at: string;
                             status: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13683,7 +13765,7 @@ export interface operations {
                             status: string;
                             updated_at: string;
                         }[];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13732,7 +13814,7 @@ export interface operations {
                             updated_at: string;
                             synced: boolean;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13784,7 +13866,7 @@ export interface operations {
                             updated_at: string;
                             synced: boolean;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13828,7 +13910,7 @@ export interface operations {
                             updated_by: string | null;
                             updated_at: string | null;
                         }[];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13873,9 +13955,12 @@ export interface operations {
                         success: boolean;
                         data: {
                             key: string;
-                            value: string;
+                            /** @description The setting's own JSON value. */
+                            value: string | number | boolean | {
+                                [key: string]: unknown;
+                            } | null;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Setting saved.";
                     };
@@ -13915,7 +14000,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminSpecialtyResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -13957,7 +14042,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminSpecialtyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14002,7 +14087,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminSpecialtyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14047,7 +14132,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminSpecialtyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14092,7 +14177,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminSpecialtyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14139,7 +14224,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminUserResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -14185,7 +14270,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminUserResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14230,7 +14315,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminUserResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The account was suspended and signed out everywhere.";
                     };
@@ -14277,7 +14362,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminUserResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The account was reactivated.";
                     };
@@ -14324,7 +14409,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AdminUserResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Roles updated.";
                     };
@@ -14377,7 +14462,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"][];
-                        meta: string | {
+                        meta: {
                             next_cursor: string | null;
                         };
                         message: null;
@@ -14444,7 +14529,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14516,7 +14601,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AwaitingAnswerResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14577,7 +14662,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14658,7 +14743,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14743,7 +14828,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14828,7 +14913,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14910,7 +14995,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -14992,7 +15077,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15074,7 +15159,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15155,7 +15240,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15236,7 +15321,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15293,6 +15378,91 @@ export interface operations {
             };
         };
     };
+    "appointments.waiveFee": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaiveFeeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description INVALID_STATE_TRANSITION (reason_code already_waived, not_awaiting_payment, hold_expired, appointment_started or nothing_to_waive, with errors.current_status), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "appointments.checkIn": {
         parameters: {
             query?: never;
@@ -15317,7 +15487,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15401,7 +15571,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15482,7 +15652,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AppointmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15578,7 +15748,7 @@ export interface operations {
                             is_access_event: boolean;
                             request_id: string | null;
                         }[];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -15629,7 +15799,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AvailabilitySlotResource"][];
-                        meta: string | {
+                        meta: {
                             advisory: boolean;
                             /** @constant */
                             note: "Times can change until you reserve one.";
@@ -15683,9 +15853,10 @@ export interface operations {
                                 doctor_service_id: string;
                                 service_name: string;
                                 consultation_type: string;
+                                doctor_service_mode_id: string;
                             }[];
                         };
-                        meta: string | {
+                        meta: {
                             advisory: boolean;
                             /** @constant */
                             note: "Times can change until you reserve one.";
@@ -15810,7 +15981,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditedHmoResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15861,7 +16032,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -15937,7 +16108,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The accreditation was submitted for verification.";
                     };
@@ -16095,7 +16266,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccreditationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The document was uploaded.";
                     };
@@ -16166,7 +16337,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["BookingPolicyResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16241,7 +16412,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["BookingPolicyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16323,7 +16494,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["BookingPolicyVersionResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -16402,7 +16573,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["BookingPolicyExampleResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16472,7 +16643,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorAssignmentResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16514,7 +16685,7 @@ export interface operations {
                             primary_specialty: string | null;
                             location_ids: string[];
                         }[];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16559,7 +16730,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorAssignmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16605,7 +16776,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorAssignmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16649,7 +16820,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16691,7 +16862,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16734,7 +16905,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16780,7 +16951,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16826,7 +16997,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16872,7 +17043,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16919,7 +17090,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16958,7 +17129,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicSummaryResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -16997,7 +17168,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17033,7 +17204,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PublicClinicDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17078,7 +17249,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17122,7 +17293,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicMemberInvitationResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -17168,7 +17339,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicMemberInvitationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17211,7 +17382,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17265,7 +17436,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicManagementResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17310,7 +17481,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicPaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17395,7 +17566,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicPaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17476,7 +17647,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ServiceModeResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17520,7 +17691,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ServiceModeResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17577,7 +17748,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ConsultationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17657,7 +17828,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ConsultationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17737,7 +17908,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ConsultationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17817,7 +17988,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ConsultationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17897,7 +18068,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ConsultationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -17977,8 +18148,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: unknown[][];
-                        meta: string | {
+                        data: components["schemas"]["ConsultationResource"][];
+                        meta: {
                             per_page: number;
                             next_cursor: string | null;
                             previous_cursor: string | null;
@@ -18049,7 +18220,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ConsultationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18132,7 +18303,7 @@ export interface operations {
                             destination_masked: string;
                             expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "If the address can receive a code, one has been sent.";
                     };
@@ -18187,7 +18358,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccountResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Your contact details were updated.";
                     };
@@ -18329,7 +18500,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CoverageCheckResource"][];
-                        meta: string | {
+                        meta: {
                             total: number;
                             page: number;
                             per_page: number;
@@ -18392,7 +18563,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CoverageCheckResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18471,7 +18642,7 @@ export interface operations {
                         data: {
                             appointment_id: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18584,7 +18755,7 @@ export interface operations {
                             received: boolean;
                             deletion_scheduled_for: string | null;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18624,7 +18795,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DependentResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18667,7 +18838,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DependentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18716,7 +18887,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DependentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18799,7 +18970,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DependentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -18838,7 +19009,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DeviceResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19022,7 +19193,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutSummaryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19097,7 +19268,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutAccountResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19198,7 +19369,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutAccountResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19291,7 +19462,7 @@ export interface operations {
                             /** @constant */
                             status: "ok";
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19312,10 +19483,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string;
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            /** @enum {string} */
+                            status: "ready" | "not_ready";
+                            checks: {
+                                /** @enum {string} */
+                                database: "fail" | "ok";
+                                /** @enum {string} */
+                                redis: "fail" | "ok";
+                                /** @enum {string} */
+                                migrations: "fail" | "ok";
+                                /** @enum {string} */
+                                search: "ok" | "degraded";
+                                /** @enum {string} */
+                                realtime_sweep?: "ok" | "degraded" | "stale" | "unknown";
+                            };
+                        };
+                        meta: Record<string, never>;
+                        message: null;
+                    };
                 };
             };
             404: components["responses"]["ModelNotFoundException"];
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            /** @enum {string} */
+                            status: "ready" | "not_ready";
+                            checks: {
+                                /** @enum {string} */
+                                database: "fail" | "ok";
+                                /** @enum {string} */
+                                redis: "fail" | "ok";
+                                /** @enum {string} */
+                                migrations: "fail" | "ok";
+                                /** @enum {string} */
+                                search: "ok" | "degraded";
+                                /** @enum {string} */
+                                realtime_sweep?: "ok" | "degraded" | "stale" | "unknown";
+                            };
+                        };
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
         };
     };
     "hmo.index": {
@@ -19352,7 +19571,7 @@ export interface operations {
                             redirected_from: string | null;
                             plans?: components["schemas"]["HmoPlanResource"][];
                         }[];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -19418,7 +19637,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoPlanResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19487,7 +19706,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19575,7 +19794,7 @@ export interface operations {
                                 regulator_not_listed: boolean;
                             }[];
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19642,7 +19861,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoSubmissionResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -19728,7 +19947,7 @@ export interface operations {
                                 regulator_not_listed: boolean;
                             }[];
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     } | {
                         success: boolean;
@@ -19744,7 +19963,7 @@ export interface operations {
                             submission: null;
                             candidates: string[];
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19773,7 +19992,7 @@ export interface operations {
                                 regulator_not_listed: boolean;
                             }[];
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19846,7 +20065,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HoldTermsResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19910,7 +20129,7 @@ export interface operations {
                             /** @description The time is kept for you until then; it is released automatically afterwards. */
                             expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -19976,7 +20195,7 @@ export interface operations {
                             /** @constant */
                             status: "RELEASED";
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20017,7 +20236,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MembershipResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -20096,7 +20315,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MembershipResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The card was saved.";
                     };
@@ -20250,7 +20469,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MembershipResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The card was updated.";
                     };
@@ -20326,7 +20545,7 @@ export interface operations {
                             secret: string;
                             otpauth_uri: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Add this account to your authenticator app, then confirm with a code.";
                     };
@@ -20381,9 +20600,22 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: {
-                            recovery_codes: unknown[];
+                            recovery_codes: string[];
+                            device_id?: string;
+                            mfa?: {
+                                setup_required: boolean;
+                                setup_url: string | null;
+                            };
+                            tokens?: {
+                                /** @constant */
+                                token_type: "Bearer";
+                                access_token: string | null;
+                                access_token_expires_at: string | null;
+                                refresh_token: string | null;
+                                refresh_token_expires_at: string | null;
+                            };
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Multi-factor authentication is on. Store the recovery codes somewhere safe.";
                     };
@@ -20428,7 +20660,7 @@ export interface operations {
                         data: {
                             step_up_expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20484,7 +20716,7 @@ export interface operations {
                         data: {
                             recovery_codes: unknown[];
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Store the new recovery codes somewhere safe. The old ones no longer work.";
                     };
@@ -20535,7 +20767,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorAssignmentResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20574,7 +20806,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorAssignmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20617,7 +20849,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorAssignmentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20658,7 +20890,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyClinicInvitationResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -20703,7 +20935,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyClinicInvitationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20742,7 +20974,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyClinicInvitationResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20779,7 +21011,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CredentialResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20820,7 +21052,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CredentialResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20914,7 +21146,7 @@ export interface operations {
                             url: string;
                             expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -20956,7 +21188,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PublicDoctorResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -21005,7 +21237,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyDoctorProfileResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21055,7 +21287,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyDoctorProfileResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21096,7 +21328,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyDoctorProfileResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21134,7 +21366,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyEarningsResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21188,7 +21420,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PayoutResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -21244,7 +21476,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyPatientProfileResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21286,7 +21518,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyPatientProfileResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21325,7 +21557,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ServiceModeResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21368,7 +21600,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ServiceModeResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21406,7 +21638,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorServiceResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21447,7 +21679,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorServiceResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21530,7 +21762,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorServiceResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21568,7 +21800,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PushPreferencesResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21630,7 +21862,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PushPreferencesResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21693,7 +21925,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["NotificationResource"][];
-                        meta: string | {
+                        meta: {
                             next_cursor: string | null;
                             unread_count: number;
                         };
@@ -21748,7 +21980,7 @@ export interface operations {
                         data: {
                             unread_count: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21803,7 +22035,7 @@ export interface operations {
                         data: {
                             unread_count: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21855,7 +22087,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["NotificationResource"];
-                        meta: string | {
+                        meta: {
                             unread_count: number;
                         };
                         message: null;
@@ -21911,7 +22143,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["OperationalReportResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21969,7 +22201,7 @@ export interface operations {
                             destination_masked: string;
                             expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "If the address can receive a code, one has been sent.";
                     };
@@ -22017,7 +22249,7 @@ export interface operations {
                             destination_masked: string;
                             expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "If the address can receive a code, one has been sent.";
                     };
@@ -22062,7 +22294,7 @@ export interface operations {
                             verification_token: string;
                             expires_in_minutes: number;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22197,7 +22429,7 @@ export interface operations {
                         data: {
                             received: boolean;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22260,7 +22492,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22350,7 +22582,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22436,7 +22668,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22505,7 +22737,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22574,7 +22806,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PaymentResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22641,7 +22873,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22693,7 +22925,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorDayResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22749,7 +22981,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CheckOutPreviewResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22804,7 +23036,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22817,7 +23049,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22880,7 +23112,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22935,7 +23167,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -22990,7 +23222,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23045,7 +23277,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PresenceStateResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23100,7 +23332,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["CheckOutResultResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23153,7 +23385,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PublicClinicResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -23206,7 +23438,7 @@ export interface operations {
                                 closes_at: string;
                             }[];
                         }[];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23244,7 +23476,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PublicDoctorDetailResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23282,7 +23514,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorServiceResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23320,7 +23552,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["PublicPresenceResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23380,7 +23612,7 @@ export interface operations {
                                 from: string;
                             }[];
                         }[];
-                        meta: string | {
+                        meta: {
                             /** @constant */
                             note: "Regular hours. Exceptions such as leave and holidays apply; check availability for bookable times.";
                         };
@@ -23424,7 +23656,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["QueueResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23485,7 +23717,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["QueueResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23552,7 +23784,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["QueueResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23629,7 +23861,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23706,7 +23938,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23783,7 +24015,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23856,7 +24088,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -23928,7 +24160,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24000,7 +24232,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24072,7 +24304,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24148,7 +24380,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24222,7 +24454,7 @@ export interface operations {
                         } & {
                             [key: string]: unknown;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24267,7 +24499,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RoleGrantRequestResource"][];
-                        meta: string | {
+                        meta: {
                             page: number;
                             per_page: number;
                             total: number;
@@ -24329,7 +24561,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RoleGrantRequestResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The request was made. A different SUPER_ADMIN must approve it within 72 hours.";
                     };
@@ -24401,7 +24633,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RoleGrantRequestResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24459,7 +24691,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RoleGrantRequestResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The request was approved and the role was changed.";
                     };
@@ -24537,7 +24769,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RoleGrantRequestResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The request was rejected.";
                     };
@@ -24615,7 +24847,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["RoleGrantRequestResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The request was cancelled.";
                     };
@@ -24688,7 +24920,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ScheduleExceptionResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24760,7 +24992,7 @@ export interface operations {
                         } & {
                             [key: string]: unknown;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24800,7 +25032,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ScheduleExceptionResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24842,7 +25074,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ScheduleResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24909,7 +25141,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ScheduleResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -24949,7 +25181,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ScheduleResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25018,7 +25250,7 @@ export interface operations {
                             status: "ARCHIVED";
                             affected_appointments: string[];
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25062,7 +25294,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ScheduleResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25130,8 +25362,8 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["DoctorSearchResultResource"][];
-                        meta: string | {
-                            found: number | string;
+                        meta: {
+                            found: number;
                             next_cursor: string | null;
                             took_ms: number;
                             cache_hit: boolean;
@@ -25186,8 +25418,8 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["ClinicSearchResultResource"][];
-                        meta: string | {
-                            found: string;
+                        meta: {
+                            found: number;
                             next_cursor: string | null;
                             took_ms: number;
                             cache_hit: boolean;
@@ -25232,8 +25464,8 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["SpecialtySuggestionResource"][];
-                        meta: string | {
-                            found: string;
+                        meta: {
+                            found: number;
                             next_cursor: string | null;
                             took_ms: number;
                             cache_hit: boolean;
@@ -25279,7 +25511,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["HmoSuggestionResource"][];
-                        meta: string | {
+                        meta: {
                             found: number;
                             next_cursor: string | null;
                             took_ms: number;
@@ -25335,7 +25567,7 @@ export interface operations {
                                 submitted_name: string;
                             }[];
                         };
-                        meta: string | {
+                        meta: {
                             found: number;
                             next_cursor: string | null;
                             took_ms: number;
@@ -25417,7 +25649,7 @@ export interface operations {
                                 refresh_token_expires_at: string | null;
                             };
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     } | {
                         success: boolean;
@@ -25426,7 +25658,7 @@ export interface operations {
                             mfa_challenge_id: string;
                             mfa_challenge_expires_at: string;
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Enter the code from your authenticator app.";
                     };
@@ -25484,7 +25716,7 @@ export interface operations {
                                 refresh_token_expires_at: string | null;
                             };
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25540,7 +25772,7 @@ export interface operations {
                                 refresh_token_expires_at: string | null;
                             };
                         };
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25618,7 +25850,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["AccountResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25662,7 +25894,7 @@ export interface operations {
                                 slug: string;
                             }[];
                         }[];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25709,7 +25941,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["StaffMfaResetResource"];
-                        meta: string | string[];
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Two-step sign-in was reset. The person sets it up again at the next sign-in.";
                     };
@@ -25723,7 +25955,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["StaffMfaResetResource"];
-                        meta: string | string[];
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "A different SUPER_ADMIN must approve this reset within 72 hours.";
                     };
@@ -25793,7 +26025,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MyDoctorProfileResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25833,7 +26065,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInPolicyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25907,7 +26139,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInPolicyResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -25973,7 +26205,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -26048,12 +26280,12 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["QueueBoardResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     } | {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"][];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -26108,7 +26340,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["JoinPreviewResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -26163,7 +26395,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"][];
-                        meta: string | {
+                        meta: {
                             /** @enum {string} */
                             match_type: "number" | "name" | "phone";
                             truncated: boolean;
@@ -26221,7 +26453,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -26284,7 +26516,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -26360,7 +26592,7 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["WalkInEntryResource"];
-                        meta: string;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
