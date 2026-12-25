@@ -1336,13 +1336,38 @@ export interface paths {
          * @description Needs an `Idempotency-Key`. With `accepted_terms`, `409 INVALID_STATE_TRANSITION` with reason_code `terms_changed` when the terms are
          *     no longer those, and nothing is booked: read them again and retry with a new key. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
          *     one is CONFIRMED, or PENDING_CONFIRMATION until `confirm_by` when the accepted terms say `approval_mode` MANUAL. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
-         *     before or at the visit, and no answer cancels the visit. 422 when the account or patient has too many upcoming HMO appointments, or
+         *     before or at the visit, and no answer cancels the visit. With `payment_choice` `CLINIC` (and terms that offer it) a priced self-pay
+         *     appointment is booked like a free one, unpaid; 422 on `payment_choice` when the terms do not offer it, or the patient or account has
+         *     too many upcoming appointments to pay at the clinic. 422 when the account or patient has too many upcoming HMO appointments, or
          *     when the card, the doctor or the clinic cannot be used for this visit (reason_code `membership_not_found`, `membership_retired`,
          *     `membership_pending_organization`, `membership_not_valid_on_date`, `hmo_not_accepted`, `clinic_not_accredited`, or `hmo_not_on_register`:
          *     the regulator's register does not list the HMO). `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
          *     when the time was busy: retry with the same key.
          */
         post: operations["appointments.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/awaiting-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The bookings that wait for your answer
+         * @description Across every clinic you work at: the locations where your membership holds `appointments.approve`, without your own bookings or those
+         *     of people you act for, and only before their deadline. `count` stops at 100; `appointments` are the first 20 by `confirm_by`. A page
+         *     that needs only the numbers sends `rows=0`, which reads no patient. 403 for a role that cannot answer bookings; a caller with no such
+         *     membership gets 0.
+         */
+        get: operations["appointments.awaitingAnswer"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1405,7 +1430,8 @@ export interface paths {
          *     before its start; the same doctor, service and fee, so no money moves. A paid appointment can be moved only while it could still
          *     be cancelled for free, or while it is flagged `needs_rescheduling`; the move clears the flag, and the new time follows the normal
          *     rules. An HMO visit is never refused over its HMO: it stays CONFIRMED and coverage goes back to PENDING for the clinic, or stays as
-         *     it was once the patient agreed to pay. Any refusal leaves the appointment as it was.
+         *     it was once the patient agreed to pay. A booking the clinic approved by hand cannot be moved by the patient (reason_code
+         *     `reschedule_needs_approval`): the clinic proposes a new time, or cancel and book again. Any refusal leaves the appointment as it was.
          */
         post: operations["appointments.reschedule"];
         delete?: never;
@@ -3007,6 +3033,11 @@ export interface paths {
         };
         get: operations["myCredentials.index"];
         put?: never;
+        /**
+         * Upload a credential document
+         * @description A photo is stored without its metadata (where and with what it was taken). The same file sent again for the same type and expiry
+         *     date, while the first is unreviewed and not refused by the scan, answers with that document and stores nothing.
+         */
         post: operations["myCredentials.store"];
         delete?: never;
         options?: never;
@@ -4907,7 +4938,7 @@ export interface components {
             allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "approve" | "decline")[];
             /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
-             *     `free_cancel_until_if_accepted` is null for a free appointment; a past value means no free cancel at the new time (also when the
+             *     `free_cancel_until_if_accepted` is null for a free appointment and one paid at the clinic; a past value means no free cancel at the new time (also when the
              *     current free-cancel cutoff has already passed: accepting does not reopen it). Judged at the time of this read.
              */
             reschedule_proposal: {
@@ -5085,6 +5116,14 @@ export interface components {
             /** @description The service mode the time belongs to; a move must match it exactly. */
             doctor_service_mode_id: string;
         };
+        /** AwaitingAnswerResource */
+        AwaitingAnswerResource: {
+            /** @description At most 100: 100 means 100 or more. */
+            count: number;
+            nearest_confirm_by: string | null;
+            /** @description The first 20 by deadline; left out with `rows=0`. */
+            appointments?: components["schemas"]["AppointmentResource"][];
+        };
         /** BookAppointmentRequest */
         BookAppointmentRequest: {
             /**
@@ -5102,8 +5141,13 @@ export interface components {
              * @description The patient's saved HMO card. Required for HMO, refused for SELF_PAY.
              */
             hmo_membership_id?: string;
-            /** @description `terms_hash` from GET /availability/holds/{id}/terms: book only if the terms are still those. */
+            /** @description `terms_hash` from GET /availability/holds/{id}/terms: book only if the terms are still those. Required to pay at the clinic. */
             accepted_terms?: string;
+            /**
+             * @description How a priced SELF_PAY visit is paid: `CLINIC` only when the terms offer it. Omitted: online in full.
+             * @enum {string}
+             */
+            payment_choice?: "CLINIC" | "FULL_ONLINE";
         };
         /**
          * BookingPolicyExampleRequest
@@ -6440,7 +6484,7 @@ export interface components {
                 amount: number;
                 currency: string;
             };
-            /** @description Empty when there is nothing to pay online (a free or an HMO visit). */
+            /** @description Empty when the patient has nothing to pay (a free or an HMO visit). `approval_mode` is on `CLINIC` only: it may differ from the booking's, which then applies to the other choices. */
             payment_options: {
                 /** @enum {string} */
                 choice: "CLINIC" | "RESERVATION_FEE" | "FULL_ONLINE";
@@ -6452,6 +6496,8 @@ export interface components {
                     amount: number;
                     currency: string;
                 };
+                /** @enum {string} */
+                approval_mode?: "AUTO" | "MANUAL";
             }[];
             /** @enum {string} */
             approval_mode: "AUTO" | "MANUAL";
@@ -14298,6 +14344,68 @@ export interface operations {
                 };
             };
             /** @description SLOT_UNAVAILABLE: the hold ended or was already used, or the time was taken or changed. CONCURRENT_MODIFICATION: the time was busy (retry with the same key: it is released). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.awaitingAnswer": {
+        parameters: {
+            query?: {
+                /** @description 0 to send the numbers only: no booking row, and so no patient name, is then read. */
+                rows?: boolean;
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AwaitingAnswerResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
