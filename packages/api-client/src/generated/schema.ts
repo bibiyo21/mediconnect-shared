@@ -1335,7 +1335,7 @@ export interface paths {
          * Book an appointment from your hold
          * @description Needs an `Idempotency-Key`. With `accepted_terms`, `409 INVALID_STATE_TRANSITION` with reason_code `terms_changed` when the terms are
          *     no longer those, and nothing is booked: read them again and retry with a new key. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
-         *     one is CONFIRMED. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
+         *     one is CONFIRMED, or PENDING_CONFIRMATION until `confirm_by` when the accepted terms say `approval_mode` MANUAL. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
          *     before or at the visit, and no answer cancels the visit. 422 when the account or patient has too many upcoming HMO appointments, or
          *     when the card, the doctor or the clinic cannot be used for this visit (reason_code `membership_not_found`, `membership_retired`,
          *     `membership_pending_organization`, `membership_not_valid_on_date`, `hmo_not_accepted`, `clinic_not_accredited`, or `hmo_not_on_register`:
@@ -1486,6 +1486,50 @@ export interface paths {
         put?: never;
         /** Withdraw a proposed time (clinic or doctor). Needs an `Idempotency-Key`. The appointment does not change */
         post: operations["appointments.withdrawProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a booking that waits for the clinic (clinic or doctor)
+         * @description Needs an `Idempotency-Key`. PENDING_CONFIRMATION becomes CONFIRMED and the patient is told. `409 INVALID_STATE_TRANSITION` with
+         *     reason_code `not_waiting_approval` (already answered, cancelled or expired; `errors.current_status` is the status now) or
+         *     `approval_deadline_passed`; `409 CONCURRENT_MODIFICATION`: retry with the same key. 404 without standing at the appointment, 403 when
+         *     the caller can see it but may not answer it.
+         */
+        post: operations["appointments.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a booking that waits for the clinic (clinic or doctor)
+         * @description Needs an `Idempotency-Key`. The booking is CANCELLED with `cancellation_reason` BOOKING_DECLINED, the time is released and the patient
+         *     is told. Refusals as for approve.
+         */
+        post: operations["appointments.decline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1722,6 +1766,27 @@ export interface paths {
         get: operations["clinicBookingPolicies.history"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinicId}/booking-policies/example": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Example amounts for a sample consultation fee
+         * @description What a self-pay patient would pay at a location or service mode, with the saved settings or with the unsaved ones sent in
+         *     `settings`. Stores nothing; works while clinic booking settings are not switched on (`settings_enabled`).
+         */
+        post: operations["clinicBookingPolicies.example"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4817,6 +4882,11 @@ export interface components {
             };
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
+            /**
+             * @description Sent only while the booking waits for the clinic (PENDING_CONFIRMATION): the last moment it can be approved or declined;
+             *     unanswered, the booking then expires.
+             */
+            confirm_by?: string;
             /** @enum {string|null} */
             cancelled_by_party: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
             /** @description A reason code. */
@@ -4834,7 +4904,7 @@ export interface components {
                 reason: string | null;
                 occurred_at: string;
             }[];
-            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment")[];
+            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "approve" | "decline")[];
             /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
              *     `free_cancel_until_if_accepted` is null for a free appointment; a past value means no free cancel at the new time (also when the
@@ -4934,6 +5004,11 @@ export interface components {
             };
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
+            /**
+             * @description Sent only while the booking waits for the clinic (PENDING_CONFIRMATION): the last moment it can be approved or declined;
+             *     unanswered, the booking then expires.
+             */
+            confirm_by?: string;
             /** @enum {string|null} */
             cancelled_by_party: "PATIENT" | "DOCTOR" | "CLINIC" | "SYSTEM" | null;
             /** @description A reason code. */
@@ -5030,6 +5105,87 @@ export interface components {
             /** @description `terms_hash` from GET /availability/holds/{id}/terms: book only if the terms are still those. */
             accepted_terms?: string;
         };
+        /**
+         * BookingPolicyExampleRequest
+         * @description POST /clinics/{clinicId}/booking-policies/example. The settings and their limits are those of a save; nothing is stored.
+         */
+        BookingPolicyExampleRequest: {
+            /** @enum {string} */
+            scope_type: "CLINIC_LOCATION" | "SERVICE_MODE";
+            /** Format: uuid */
+            scope_id: string;
+            /** @description A sample consultation fee in centavos, within the limits of a service fee. */
+            consultation_fee: number;
+            /** @description true: a returning patient who qualifies for the follow-up rule. */
+            follow_up?: boolean;
+            /** @description Unsaved settings from the form, as a save would send them: they replace the scope's own. Leave out to use the saved ones. */
+            settings?: {
+                /** @enum {string|null} */
+                approval_mode?: "AUTO" | "MANUAL" | null;
+                pay_at_clinic?: boolean | null;
+                desk_methods?: ("CASH" | "CARD" | "BANK_TRANSFER" | "OTHER")[] | null;
+                /** @enum {string|null} */
+                cancellation_rule?: "FREE" | "DEADLINE" | "NON_REFUNDABLE" | null;
+                free_cancellation_hours?: number | null;
+                /** @enum {string|null} */
+                reservation_fee_type?: "NONE" | "FIXED" | "PERCENT" | null;
+                reservation_fee_amount?: number | null;
+                reservation_fee_basis_points?: number | null;
+                reservation_fee_deductible?: boolean | null;
+                /** @enum {string|null} */
+                followup_rule?: "STANDARD" | "REDUCED" | "WAIVED" | null;
+                followup_basis_points?: number | null;
+                /** @enum {string|null} */
+                followup_applies_to?: "FOLLOW_UP_SERVICES" | "ANY_SERVICE" | null;
+                /** @enum {string|null} */
+                followup_scope?: "DOCTOR" | "CLINIC" | null;
+                followup_window_days?: number | null;
+            };
+        };
+        /** BookingPolicyExampleResource */
+        BookingPolicyExampleResource: {
+            /** @enum {string} */
+            scope_type: "CLINIC_LOCATION" | "SERVICE_MODE";
+            scope_id: string;
+            /**
+             * @description PROPOSED: worked out from settings that are not saved.
+             * @enum {string}
+             */
+            source: "SAVED" | "PROPOSED";
+            /** @description Whether bookings use clinic settings at all. While false, these amounts are not what a patient pays today. */
+            settings_enabled: boolean;
+            consultation_fee: {
+                amount: number;
+                currency: string;
+            };
+            reservation_fee: {
+                amount: number;
+                currency: string;
+            };
+            /** @description What the follow-up rule took off the reservation fee. */
+            reservation_fee_reduction: {
+                amount: number;
+                currency: string;
+            };
+            reservation_fee_deductible: boolean;
+            total_due: {
+                amount: number;
+                currency: string;
+            };
+            /** @description The ways to pay these settings allow. A booking takes FULL_ONLINE only until pay at clinic and reservation fees are built. */
+            payment_options: {
+                /** @enum {string} */
+                choice: "CLINIC" | "RESERVATION_FEE" | "FULL_ONLINE";
+                online_due: {
+                    amount: number;
+                    currency: string;
+                };
+                at_clinic_due: {
+                    amount: number;
+                    currency: string;
+                };
+            }[];
+        };
         /** BookingPolicyResource */
         BookingPolicyResource: {
             /** @description CLINIC_LOCATION or SERVICE_MODE. */
@@ -5115,8 +5271,11 @@ export interface components {
         };
         /** CancelAppointmentRequest */
         CancelAppointmentRequest: {
-            /** @description Patients: SCHEDULE_CONFLICT, NO_LONGER_NEEDED, BOOKED_BY_MISTAKE, OTHER. Doctors: DOCTOR_UNAVAILABLE, CLINIC_CLOSED, OTHER. Clinic staff: the same and PATIENT_REQUEST. */
-            reason: components["schemas"]["CancellationReason"];
+            /**
+             * @description Patients: SCHEDULE_CONFLICT, NO_LONGER_NEEDED, BOOKED_BY_MISTAKE, OTHER. Doctors: DOCTOR_UNAVAILABLE, CLINIC_CLOSED, OTHER. Clinic staff: the same and PATIENT_REQUEST.
+             * @enum {string}
+             */
+            reason: "SCHEDULE_CONFLICT" | "NO_LONGER_NEEDED" | "BOOKED_BY_MISTAKE" | "DOCTOR_UNAVAILABLE" | "CLINIC_CLOSED" | "PATIENT_REQUEST" | "OTHER";
             expected_refund_eligibility?: components["schemas"]["RefundEligibility"] | null;
         };
         /**
@@ -5144,12 +5303,6 @@ export interface components {
             /** @description Staff cancelling a guest's entry must confirm they told the patient in person. */
             patient_informed_in_person?: boolean;
         };
-        /**
-         * CancellationReason
-         * @description Why an appointment was cancelled. A code only: free text could carry clinical detail. The patient and the provider each have their own list. Only clinic staff may use PATIENT_REQUEST (a patient who phoned; refunds then follow the patient's rule), so a doctor cannot turn their own cancel into one.
-         * @enum {string}
-         */
-        CancellationReason: "SCHEDULE_CONFLICT" | "NO_LONGER_NEEDED" | "BOOKED_BY_MISTAKE" | "DOCTOR_UNAVAILABLE" | "CLINIC_CLOSED" | "PATIENT_REQUEST" | "OTHER";
         /**
          * CapacityMode
          * @description How a doctor's walk-in queue capacity at a location is decided (B9): from the schedule, or no cap with the cutoff only.
@@ -6264,30 +6417,48 @@ export interface components {
         /** HoldTermsResource */
         HoldTermsResource: {
             reservation_id: string;
-            payer_type: string;
+            /** @enum {string} */
+            payer_type: "SELF_PAY" | "HMO";
             /** @description Send it back as `accepted_terms` when booking. */
             terms_hash: string;
             consultation_fee: {
-                amount: string;
+                amount: number;
                 currency: string;
             };
             /** @description 0 when there is none. */
             reservation_fee: {
-                amount: string;
+                amount: number;
                 currency: string;
             };
             /** @description Whether the reservation fee is part of the consultation fee. */
-            reservation_fee_deductible: string;
+            reservation_fee_deductible: boolean;
+            /**
+             * @description What the visit costs in all, wherever it is paid. For payer_type HMO it is the consultation fee the HMO is asked to cover,
+             *     not money the patient owes: do not show it as due.
+             */
             total_due: {
-                amount: string;
+                amount: number;
                 currency: string;
             };
             /** @description Empty when there is nothing to pay online (a free or an HMO visit). */
-            payment_options: unknown[];
-            approval_mode: string;
+            payment_options: {
+                /** @enum {string} */
+                choice: "CLINIC" | "RESERVATION_FEE" | "FULL_ONLINE";
+                online_due: {
+                    amount: number;
+                    currency: string;
+                };
+                at_clinic_due: {
+                    amount: number;
+                    currency: string;
+                };
+            }[];
+            /** @enum {string} */
+            approval_mode: "AUTO" | "MANUAL";
             cancellation: {
-                rule: string;
-                free_cancellation_hours: string;
+                /** @constant */
+                rule: "DEADLINE";
+                free_cancellation_hours: number;
                 /** @description The last moment of a free cancel for this time. */
                 free_cancel_until: string;
             };
@@ -7770,7 +7941,8 @@ export interface components {
         /**
          * UpdateBookingPolicyRequest
          * @description PUT /clinics/{clinicId}/booking-policies. The settings sent replace the scope's settings; one left out is not set and inherits. The API
-         *     refuses what the database allows: a non-deductible fee (D-47) and a DOCTOR or PLATFORM row. Unknown keys are refused.
+         *     refuses what the database allows: a non-deductible fee (D-47) and a DOCTOR or PLATFORM row. Unknown keys are refused. The example
+         *     amounts take the same settings (BookingPolicyExampleRequest).
          */
         UpdateBookingPolicyRequest: {
             /**
@@ -14725,6 +14897,168 @@ export interface operations {
             };
         };
     };
+    "appointments.approve": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.decline": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["AppointmentResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "appointments.checkIn": {
         parameters: {
             query?: never;
@@ -15688,7 +16022,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
-            403: components["responses"]["AuthorizationException"];
+            /** @description FORBIDDEN: a member of the clinic without clinics.manage_booking_policy, or (writing) a location outside the membership. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description NOT_FOUND: no active membership of this clinic, or the location or service mode is not an active one of this clinic. */
             404: {
                 headers: {
@@ -15753,6 +16095,80 @@ export interface operations {
                             total: number;
                             last_page: number;
                         };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: a member of the clinic without clinics.manage_booking_policy, or (writing) a location outside the membership. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no active membership of this clinic, or the location or service mode is not an active one of this clinic. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicBookingPolicies.example": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                clinicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingPolicyExampleRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["BookingPolicyExampleResource"];
+                        meta: string;
                         message: null;
                     };
                 };
