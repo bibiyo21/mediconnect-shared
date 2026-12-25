@@ -1333,7 +1333,8 @@ export interface paths {
         put?: never;
         /**
          * Book an appointment from your hold
-         * @description Needs an `Idempotency-Key`. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
+         * @description Needs an `Idempotency-Key`. With `accepted_terms`, `409 INVALID_STATE_TRANSITION` with reason_code `terms_changed` when the terms are
+         *     no longer those, and nothing is booked: read them again and retry with a new key. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
          *     one is CONFIRMED. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
          *     before or at the visit, and no answer cancels the visit. 422 when the account or patient has too many upcoming HMO appointments, or
          *     when the card, the doctor or the clinic cannot be used for this visit (reason_code `membership_not_found`, `membership_retired`,
@@ -2659,6 +2660,28 @@ export interface paths {
          *     409 `open_submission_limit` or `daily_submission_limit` past the per-account limits.
          */
         post: operations["hmoSubmissions.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/availability/holds/{reservationId}/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The terms of booking a held time
+         * @description What it costs, how it can be paid and until when it can be cancelled free, as the server works them out now. 404 for a hold that is
+         *     not yours and while clinic booking settings are not switched on; `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time
+         *     can no longer be booked.
+         */
+        get: operations["appointments.holdTerms"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5004,6 +5027,8 @@ export interface components {
              * @description The patient's saved HMO card. Required for HMO, refused for SELF_PAY.
              */
             hmo_membership_id?: string;
+            /** @description `terms_hash` from GET /availability/holds/{id}/terms: book only if the terms are still those. */
+            accepted_terms?: string;
         };
         /** BookingPolicyResource */
         BookingPolicyResource: {
@@ -6235,6 +6260,38 @@ export interface components {
             organization_type: string;
             /** @description True when the regulator's register does not list this organization: show a warning. It cannot be used for a new visit (`hmo_not_on_register`). */
             regulator_not_listed: boolean;
+        };
+        /** HoldTermsResource */
+        HoldTermsResource: {
+            reservation_id: string;
+            payer_type: string;
+            /** @description Send it back as `accepted_terms` when booking. */
+            terms_hash: string;
+            consultation_fee: {
+                amount: string;
+                currency: string;
+            };
+            /** @description 0 when there is none. */
+            reservation_fee: {
+                amount: string;
+                currency: string;
+            };
+            /** @description Whether the reservation fee is part of the consultation fee. */
+            reservation_fee_deductible: string;
+            total_due: {
+                amount: string;
+                currency: string;
+            };
+            /** @description Empty when there is nothing to pay online (a free or an HMO visit). */
+            payment_options: unknown[];
+            approval_mode: string;
+            cancellation: {
+                rule: string;
+                free_cancellation_hours: string;
+                /** @description The last moment of a free cancel for this time. */
+                free_cancel_until: string;
+            };
+            hold_expires_at: string;
         };
         /** JoinPreviewResource */
         JoinPreviewResource: {
@@ -7730,10 +7787,12 @@ export interface components {
             pay_at_clinic?: boolean | null;
             desk_methods?: ("CASH" | "CARD" | "BANK_TRANSFER" | "OTHER")[] | null;
             /**
-             * @description DEADLINE is accepted only where the hours are already set; they cannot be set here yet.
+             * @description DEADLINE needs hours: `free_cancellation_hours`, or hours the settings already have.
              * @enum {string|null}
              */
             cancellation_rule?: "FREE" | "DEADLINE" | "NON_REFUNDABLE" | null;
+            /** @description With DEADLINE only: how long before the start a booking can still be cancelled free. Accepted only while the platform switch is on. */
+            free_cancellation_hours?: number | null;
             /** @enum {string|null} */
             reservation_fee_type?: "NONE" | "FIXED" | "PERCENT" | null;
             /** @description Centavos. */
@@ -19076,6 +19135,62 @@ export interface operations {
                 };
             };
             /** @description INVALID_STATE_TRANSITION (reason_code open_submission_limit), DAILY_LIMIT_REACHED (reason_code daily_submission_limit), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "appointments.holdTerms": {
+        parameters: {
+            query?: {
+                /** @description How the visit will be booked; SELF_PAY when left out. */
+                payer_type?: "SELF_PAY" | "HMO";
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                reservationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["HoldTermsResource"];
+                        meta: string;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
