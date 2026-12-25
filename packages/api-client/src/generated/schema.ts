@@ -1338,7 +1338,8 @@ export interface paths {
          *     one is CONFIRMED, or PENDING_CONFIRMATION until `confirm_by` when the accepted terms say `approval_mode` MANUAL. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
          *     before or at the visit, and no answer cancels the visit. With `payment_choice` `CLINIC` (and terms that offer it) a priced self-pay
          *     appointment is booked like a free one, unpaid; 422 on `payment_choice` when the terms do not offer it, or the patient or account has
-         *     too many upcoming appointments to pay at the clinic. 422 when the account or patient has too many upcoming HMO appointments, or
+         *     too many upcoming appointments to pay at the clinic. With `RESERVATION_FEE` (same conditions) only the deductible reservation fee is
+         *     paid online: PENDING_PAYMENT until exactly that is captured, and the rest is `due_at_clinic`. 422 when the account or patient has too many upcoming HMO appointments, or
          *     when the card, the doctor or the clinic cannot be used for this visit (reason_code `membership_not_found`, `membership_retired`,
          *     `membership_pending_organization`, `membership_not_valid_on_date`, `hmo_not_accepted`, `clinic_not_accredited`, or `hmo_not_on_register`:
          *     the regulator's register does not list the HMO). `409 SLOT_UNAVAILABLE` when the hold ended or was used, or the time was taken or changed; `409 CONCURRENT_MODIFICATION`
@@ -1431,7 +1432,9 @@ export interface paths {
          *     be cancelled for free, or while it is flagged `needs_rescheduling`; the move clears the flag, and the new time follows the normal
          *     rules. An HMO visit is never refused over its HMO: it stays CONFIRMED and coverage goes back to PENDING for the clinic, or stays as
          *     it was once the patient agreed to pay. A booking the clinic approved by hand cannot be moved by the patient (reason_code
-         *     `reschedule_needs_approval`): the clinic proposes a new time, or cancel and book again. Any refusal leaves the appointment as it was.
+         *     `reschedule_needs_approval`), also while it is flagged `needs_rescheduling`: the clinic proposes a new time, or cancel and book again. A booking with nothing paid online (free, or
+         *     to be paid at the clinic) is refused (`reschedule_terms_changed`) when for the new time the clinic no longer offers that way to pay or
+         *     approves by hand. Any refusal leaves the appointment as it was.
          */
         post: operations["appointments.reschedule"];
         delete?: never;
@@ -4790,9 +4793,9 @@ export interface components {
                 uploaded_at: string;
             }[];
             verification_history: {
-                from_status: string;
+                from_status: string | null;
                 to_status: string;
-                reason: string;
+                reason: string | null;
                 occurred_at: string;
             }[];
         };
@@ -4815,15 +4818,15 @@ export interface components {
             legal_name: string;
             slug: string;
             organization_type: string;
-            ic_license_number: string;
+            ic_license_number: string | null;
             regulatory_status: string;
             verification_status: string;
-            source_reference: string;
+            source_reference: string | null;
             source_date: string | null;
             verified_at: string | null;
-            is_active: string;
+            is_active: boolean;
             status: string;
-            merged_into_hmo_id: string;
+            merged_into_hmo_id: string | null;
             created_at: string | null;
             updated_at: string | null;
         };
@@ -4838,8 +4841,18 @@ export interface components {
                 id: string;
                 name: string;
             } | null;
-            candidates: string;
-            reviewed_by: string;
+            /** @description Suggested organizations for a submission still to be decided; empty once it is. */
+            candidates: {
+                hmo_id: string;
+                name: string;
+                level: number;
+                score: number;
+                /** @enum {string} */
+                band: "EXACT" | "STRONG" | "POSSIBLE" | "WEAK";
+                reason: string;
+                regulator_not_listed: boolean;
+            }[];
+            reviewed_by: string | null;
             reviewed_at: string | null;
             created_at: string;
         };
@@ -4911,6 +4924,33 @@ export interface components {
                 amount: number;
                 currency: string;
             };
+            /**
+             * @description Sent only for a booking whose accepted terms leave money for the clinic: paid at the clinic, or the reservation fee paid online
+             *     and the rest there. What is to be collected there, in minor units. For one paid at the clinic nothing was paid online and no
+             *     payment is expected: do not show it as paid or as waiting for a payment. 0 once the visit will not take place (CANCELLED,
+             *     EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
+             */
+            due_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only for a booking that pays its reservation fee online: the money received for the visit and not returned, in minor
+             *     units. Money still to be returned after a cancellation is counted until it has gone back. Null for a caller without
+             *     `payments.view` on this appointment.
+             */
+            paid_online?: {
+                amount: number;
+                currency: string;
+            } | null;
+            /**
+             * @description Sent with `paid_online`: what is still to be paid online. Not 0 only while the booking is PENDING_PAYMENT. Null for a caller
+             *     without `payments.view` on this appointment.
+             */
+            due_online?: {
+                amount: number;
+                currency: string;
+            } | null;
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
             /**
@@ -5033,6 +5073,33 @@ export interface components {
                 amount: number;
                 currency: string;
             };
+            /**
+             * @description Sent only for a booking whose accepted terms leave money for the clinic: paid at the clinic, or the reservation fee paid online
+             *     and the rest there. What is to be collected there, in minor units. For one paid at the clinic nothing was paid online and no
+             *     payment is expected: do not show it as paid or as waiting for a payment. 0 once the visit will not take place (CANCELLED,
+             *     EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
+             */
+            due_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only for a booking that pays its reservation fee online: the money received for the visit and not returned, in minor
+             *     units. Money still to be returned after a cancellation is counted until it has gone back. Null for a caller without
+             *     `payments.view` on this appointment.
+             */
+            paid_online?: {
+                amount: number;
+                currency: string;
+            } | null;
+            /**
+             * @description Sent with `paid_online`: what is still to be paid online. Not 0 only while the booking is PENDING_PAYMENT. Null for a caller
+             *     without `payments.view` on this appointment.
+             */
+            due_online?: {
+                amount: number;
+                currency: string;
+            } | null;
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
             /**
@@ -5147,7 +5214,7 @@ export interface components {
              * @description How a priced SELF_PAY visit is paid: `CLINIC` only when the terms offer it. Omitted: online in full.
              * @enum {string}
              */
-            payment_choice?: "CLINIC" | "FULL_ONLINE";
+            payment_choice?: "CLINIC" | "RESERVATION_FEE" | "FULL_ONLINE";
         };
         /**
          * BookingPolicyExampleRequest
@@ -6331,7 +6398,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
             request_id: string | null;
         };
         /** ForgotPasswordRequest */
@@ -6437,7 +6504,7 @@ export interface components {
             organization_type: string;
             /** @description True when the regulator's register does not list this organization: show a warning. It cannot be used for a new visit (`hmo_not_on_register`). */
             regulator_not_listed: boolean;
-            redirected_from: string;
+            redirected_from: string | null;
         };
         /** HmoSubmissionResource */
         HmoSubmissionResource: {
@@ -6476,6 +6543,14 @@ export interface components {
             };
             /** @description Whether the reservation fee is part of the consultation fee. */
             reservation_fee_deductible: boolean;
+            /**
+             * @description What the clinic's follow-up rule took off the reservation fee, because the records show an earlier completed visit; 0 when
+             *     it took nothing. With `reservation_fee` 0 this is the whole fee: waived.
+             */
+            follow_up_reduction: {
+                amount: number;
+                currency: string;
+            };
             /**
              * @description What the visit costs in all, wherever it is paid. For payer_type HMO it is the consultation fee the HMO is asked to cover,
              *     not money the patient owes: do not show it as due.
@@ -6542,7 +6617,8 @@ export interface components {
                 max_minutes: number | null;
                 is_estimate: boolean;
                 may_not_be_served_today: boolean | null;
-                wait_status: string;
+                /** @enum {string} */
+                wait_status: "ESTIMATED" | "NOT_AVAILABLE_YET" | "UNKNOWN";
             } | null;
             /** @description True when the range reaches closing time: joining then needs `acknowledge_late_risk` (E1). */
             requires_late_risk_acknowledgement: boolean;
@@ -6617,8 +6693,8 @@ export interface components {
             } | null;
             membership_number_masked: string | "••••";
             member_name: string;
-            relationship_to_principal: string;
-            principal_member_id: string;
+            relationship_to_principal: string | null;
+            principal_member_id: string | null;
             valid_from: string | null;
             valid_until: string | null;
             expired: boolean;
@@ -6707,9 +6783,9 @@ export interface components {
             }[];
             profile_completeness: number;
             verification_history: {
-                from_status: string;
+                from_status: string | null;
                 to_status: string;
-                reason: string;
+                reason: string | null;
                 occurred_at: string;
             }[];
         };
@@ -6887,6 +6963,14 @@ export interface components {
             /** @enum {string} */
             method: "GCASH" | "MAYA" | "CARD_VISA" | "CARD_MASTERCARD";
             amount: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only when the booking pays its reservation fee online and the rest at the clinic: what is still to be collected there, in
+             *     minor units; `amount` is the online part alone. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW).
+             */
+            due_at_clinic?: {
                 amount: number;
                 currency: string;
             };
@@ -7244,6 +7328,29 @@ export interface components {
                 walk_in_transferred: boolean;
             };
         };
+        /** QueueBoardQueueResource */
+        QueueBoardQueueResource: {
+            id: string;
+            clinic_location_id: string;
+            doctor_profile_id: string | null;
+            local_date: string;
+            /**
+             * @description OPEN, PAUSED or CLOSED.
+             * @enum {string}
+             */
+            status: "OPEN" | "PAUSED" | "CLOSED";
+            /** @description The queue number prefix (for example `A`). */
+            number_prefix: string | null;
+            /** @description Null means no cap (only the cutoff stops registrations). */
+            capacity: number | null;
+            /** @description UTC. */
+            cutoff_at: string | null;
+            doctor_name: string | null;
+            /** @description Entries still in the queue (REGISTERED, WAITING, CALLED, IN_CONSULTATION, SKIPPED). */
+            live_count: number;
+            /** @description In call order: in consultation and called, then waiting by the queue rule, then skipped. */
+            entries: components["schemas"]["WalkInEntryResource"][];
+        };
         /** QueueBoardResource */
         QueueBoardResource: {
             clinic_location_id: string;
@@ -7251,8 +7358,8 @@ export interface components {
             /** @description The queue's local date (Y-m-d). */
             local_date: string;
             /** @description True when any queue is shown in the restricted view (no names, phones, HMO text or notes). */
-            restricted: string;
-            queues: unknown[];
+            restricted: boolean;
+            queues: components["schemas"]["QueueBoardQueueResource"][];
         };
         /** QueueResource */
         QueueResource: {
@@ -7822,6 +7929,15 @@ export interface components {
             parent_name: string | null;
             /** @description ACTIVE doctors with this confirmed specialty */
             doctor_count: number;
+        };
+        /** StaffMfaResetResource */
+        StaffMfaResetResource: {
+            /** @enum {string} */
+            status: "RESET" | "PENDING_SECOND_APPROVAL";
+            /** @description The request a second SUPER_ADMIN approves at /admin/role-grant-requests; null when the reset is done. */
+            request_id: string | null;
+            /** @description Where the person sets two-step sign-in up again, to tell them; null when not configured. */
+            setup_url: string | null;
         };
         /** StartBreakRequest */
         StartBreakRequest: {
@@ -8406,7 +8522,8 @@ export interface components {
             } | null;
             /** @description The clinic's answer for a saved HMO card, with the organization's name; null without one. */
             coverage: {
-                status: string;
+                /** @enum {string} */
+                status: "NOT_CHECKED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED" | "UNAVAILABLE";
                 hmo_name: string | null;
             } | null;
             /** @description Staff estimate with the basis codes. Minutes appear for the next waiting entries only. */
@@ -8497,9 +8614,10 @@ export interface components {
                 /** @enum {string} */
                 wait_status: "NOT_AVAILABLE_YET" | "ESTIMATED" | "UNKNOWN";
             } | null;
-            /** @description The clinic's answer for a saved HMO card (PENDING, VERIFIED, REJECTED, UNAVAILABLE, EXPIRED); null without one. */
+            /** @description The clinic's answer for a saved HMO card; null without one. */
             coverage: {
-                status: string;
+                /** @enum {string} */
+                status: "NOT_CHECKED" | "PENDING" | "VERIFIED" | "REJECTED" | "EXPIRED" | "UNAVAILABLE";
                 hmo_name: string | null;
             } | null;
         };
@@ -8820,8 +8938,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The acceptance was ended.";
                     };
@@ -9782,7 +9900,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: unknown[];
+                        data: components["schemas"]["CommissionRuleResource"][];
                         meta: string | {
                             page: number;
                             per_page: number;
@@ -10385,8 +10503,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The decision was recorded.";
                     };
@@ -11449,8 +11567,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The benefit was removed.";
                     };
@@ -11777,8 +11895,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The submission was rejected.";
                     };
@@ -11863,8 +11981,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "More information was requested.";
                     };
@@ -13459,7 +13577,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: unknown[];
+                        data: {
+                            id: string;
+                            query: string;
+                            collection: string;
+                            occurrences: number;
+                            first_seen_at: string;
+                            last_seen_at: string;
+                            status: string;
+                        }[];
                         meta: string | {
                             page: number;
                             per_page: number;
@@ -13699,7 +13825,7 @@ export interface operations {
                         data: {
                             key: string;
                             value: unknown;
-                            updated_by: string;
+                            updated_by: string | null;
                             updated_at: string | null;
                         }[];
                         meta: string;
@@ -14343,7 +14469,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description SLOT_UNAVAILABLE: the hold ended or was already used, or the time was taken or changed. CONCURRENT_MODIFICATION: the time was busy (retry with the same key: it is released). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description SLOT_UNAVAILABLE: the hold ended or was already used, or the time was taken or changed. INVALID_STATE_TRANSITION (reason_code terms_changed: the accepted terms are no longer in force; nothing was booked). CONCURRENT_MODIFICATION: the time was busy (retry with the same key: it is released). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14650,7 +14776,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code reschedule_patient_only, reschedule_not_confirmed, reschedule_started, reschedule_window_closed, reschedule_other_patient, reschedule_other_service or reschedule_price_differs), SLOT_UNAVAILABLE (the new hold ended or was used, or the time was taken or changed), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (reason_code reschedule_patient_only, reschedule_not_confirmed, reschedule_started, reschedule_window_closed, reschedule_other_patient, reschedule_other_service, reschedule_price_differs, reschedule_needs_approval or reschedule_terms_changed), SLOT_UNAVAILABLE (the new hold ended or was used, or the time was taken or changed), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15062,7 +15188,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (reason_code not_waiting_approval or approval_deadline_passed, both with errors.current_status), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15143,7 +15269,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (reason_code not_waiting_approval or approval_deadline_passed, both with errors.current_status), or CONCURRENT_MODIFICATION (retry with the same key). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15443,14 +15569,14 @@ export interface operations {
                         data: {
                             id: number;
                             occurred_at: string;
-                            actor_user_id: string;
-                            actor_roles: string;
+                            actor_user_id: string | null;
+                            actor_roles: string | null;
                             action: string;
                             subject_type: string;
                             subject_id: string;
                             changes: unknown;
                             is_access_event: boolean;
-                            request_id: string;
+                            request_id: string | null;
                         }[];
                         meta: string | {
                             page: number;
@@ -15892,8 +16018,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The accreditation was ended.";
                     };
@@ -16381,7 +16507,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
+                        data: {
+                            id: string;
+                            display_name: string;
+                            professional_title: string | null;
+                            primary_specialty: string | null;
+                            location_ids: string[];
+                        }[];
                         meta: string;
                         message: null;
                     };
@@ -18109,8 +18241,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Your email address is verified.";
                     };
@@ -18152,8 +18284,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Your mobile number is verified.";
                     };
@@ -18622,8 +18754,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The family member was removed from your account. Their records are kept.";
                     };
@@ -18744,8 +18876,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The device was signed out.";
                     } | string;
@@ -18786,8 +18918,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Push notifications are on for this device.";
                     };
@@ -18837,8 +18969,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Push notifications are off for this device.";
                     };
@@ -19212,7 +19344,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: unknown[];
+                        data: {
+                            id: string;
+                            name: string;
+                            organization_type: string;
+                            regulator_not_listed: boolean;
+                            redirected_from: string | null;
+                            plans?: components["schemas"]["HmoPlanResource"][];
+                        }[];
                         meta: string | {
                             page: number;
                             per_page: number;
@@ -20036,8 +20175,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "The card was removed.";
                     };
@@ -20732,8 +20871,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21347,8 +21486,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         message: null;
                     };
                 };
@@ -21963,8 +22102,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Your password was changed. Your other devices were signed out.";
                     };
@@ -22015,8 +22154,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Your password was changed. Please sign in again on your devices.";
                     };
@@ -23227,7 +23366,20 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
+                        data: {
+                            clinic_location_id: string | null;
+                            clinic_name: string | null;
+                            location_name: string | null;
+                            consultation_type: string;
+                            timezone: string;
+                            hours: {
+                                day_of_week: number;
+                                starts_at: string;
+                                ends_at: string;
+                                service_mode: string;
+                                from: string;
+                            }[];
+                        }[];
                         meta: string | {
                             /** @constant */
                             note: "Regular hours. Exceptions such as leave and holidays apply; check availability for bookable times.";
@@ -24604,7 +24756,7 @@ export interface operations {
                         success: boolean;
                         data: {
                             /** @description Live appointments in the blocked time: flagged for rescheduling, never cancelled. */
-                            affected_appointments: unknown[];
+                            affected_appointments: string[];
                         } & {
                             [key: string]: unknown;
                         };
@@ -24864,7 +25016,7 @@ export interface operations {
                             id: string;
                             /** @constant */
                             status: "ARCHIVED";
-                            affected_appointments: unknown[];
+                            affected_appointments: string[];
                         };
                         meta: string;
                         message: null;
@@ -25256,7 +25408,7 @@ export interface operations {
                                 setup_required: boolean;
                                 setup_url: string | null;
                             };
-                            tokens: {
+                            tokens?: {
                                 /** @constant */
                                 token_type: "Bearer";
                                 access_token: string | null;
@@ -25323,7 +25475,7 @@ export interface operations {
                                 setup_required: boolean;
                                 setup_url: string | null;
                             };
-                            tokens: {
+                            tokens?: {
                                 /** @constant */
                                 token_type: "Bearer";
                                 access_token: string | null;
@@ -25379,7 +25531,7 @@ export interface operations {
                                 setup_required: boolean;
                                 setup_url: string | null;
                             };
-                            tokens: {
+                            tokens?: {
                                 /** @constant */
                                 token_type: "Bearer";
                                 access_token: string | null;
@@ -25427,8 +25579,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         success: boolean;
-                        data: string;
-                        meta: string;
+                        data: Record<string, never>;
+                        meta: Record<string, never>;
                         /** @constant */
                         message: "Signed out.";
                     };
@@ -25554,7 +25706,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string;
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["StaffMfaResetResource"];
+                        meta: string | string[];
+                        /** @constant */
+                        message: "Two-step sign-in was reset. The person sets it up again at the next sign-in.";
+                    };
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["StaffMfaResetResource"];
+                        meta: string | string[];
+                        /** @constant */
+                        message: "A different SUPER_ADMIN must approve this reset within 72 hours.";
+                    };
                 };
             };
             /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
