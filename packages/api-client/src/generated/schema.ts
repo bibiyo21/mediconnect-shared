@@ -1407,7 +1407,7 @@ export interface paths {
          * @description Needs an `Idempotency-Key`. Records `refund_eligibility` from the rules in force at booking; a patient cancel before the start of an
          *     appointment flagged `needs_rescheduling` is `FULL` even after the free-cancel window. `409 INVALID_STATE_TRANSITION` for an
          *     appointment that can no longer be cancelled; a patient cannot cancel once it has started or they are checked in (reason_code
-         *     `patient_cancel_closed`). Send `expected_refund_eligibility` to cancel only if the outcome is still the one shown; otherwise
+         *     `patient_cancel_closed`). Send `expected_refund_eligibility` and `expected_refund_by_itself` to cancel only if the outcome is still the one shown; otherwise
          *     reason_code `refund_changed` and nothing changes: read the appointment again, show the new outcome, and retry with a new key.
          *     A clinic member or doctor whose own visit this is, or that of someone they act for, cancels as the patient: 403 for a clinic or
          *     doctor reason.
@@ -4986,6 +4986,12 @@ export interface components {
              *     False for a reduction the clinic's follow-up rule gave.
              */
             reservation_fee_waived_by_clinic: boolean;
+            /**
+             * @description Sent only for a booking with accepted terms: how the clinic confirms it, as those terms say. MANUAL: the clinic must approve
+             *     it, after any online payment. It stays once the booking is answered.
+             * @enum {string}
+             */
+            approval_mode?: "AUTO" | "MANUAL";
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
             /**
@@ -5016,7 +5022,7 @@ export interface components {
                 reason: string | null;
                 occurred_at: string;
             }[];
-            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "approve" | "decline")[];
+            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "approve" | "decline" | "waive_fee")[];
             /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
              *     `free_cancel_until_if_accepted` is null for a free appointment and one paid at the clinic; a past value means no free cancel at the new time (also when the
@@ -5039,6 +5045,9 @@ export interface components {
              *     decide it, no money moves by itself. `free_cancel_until` is when the answer changes: free up to and including the free-cancel
              *     cutoff (past once NONE), or before the start while the appointment is flagged `needs_rescheduling`. Judged at the time of this
              *     read: send `expected_refund_eligibility` with the cancel.
+             *     `refund_by_itself` is sent only while the booking waits for the clinic and money was paid online: cancelling now returns
+             *     it all without anyone deciding, and no staff decision is needed. Send `expected_refund_by_itself` with the cancel, true
+             *     when it was shown, so an approval in the meantime cancels nothing.
              */
             cancellation_preview?: {
                 /** @enum {string|null} */
@@ -5048,6 +5057,7 @@ export interface components {
                     currency: string;
                 } | null;
                 free_cancel_until: string | null;
+                refund_by_itself?: boolean;
             } | null;
             /**
              * @description HMO only. A visit is confirmed whatever coverage says. When the status is REJECTED or UNAVAILABLE the patient may consent to
@@ -5145,6 +5155,12 @@ export interface components {
              *     False for a reduction the clinic's follow-up rule gave.
              */
             reservation_fee_waived_by_clinic: boolean;
+            /**
+             * @description Sent only for a booking with accepted terms: how the clinic confirms it, as those terms say. MANUAL: the clinic must approve
+             *     it, after any online payment. It stays once the booking is answered.
+             * @enum {string}
+             */
+            approval_mode?: "AUTO" | "MANUAL";
             /** @description For PENDING_PAYMENT: when the time is released if payment is not completed. */
             hold_expires_at: string | null;
             /**
@@ -5447,6 +5463,8 @@ export interface components {
              */
             reason: "SCHEDULE_CONFLICT" | "NO_LONGER_NEEDED" | "BOOKED_BY_MISTAKE" | "DOCTOR_UNAVAILABLE" | "CLINIC_CLOSED" | "PATIENT_REQUEST" | "OTHER";
             expected_refund_eligibility?: components["schemas"]["RefundEligibility"] | null;
+            /** @description Optional guard: true when `cancellation_preview.refund_by_itself` was shown, false when it was not. When sent and it now differs (the clinic approved meanwhile), nothing is cancelled (409 `refund_changed`). Omit to cancel whatever the outcome. */
+            expected_refund_by_itself?: boolean;
         };
         /**
          * CancelPayoutRequest
