@@ -2305,7 +2305,7 @@ export interface paths {
          * Approve a desk refund
          * @description A clinic manager of the visit's location (`payments.approve_clinic_refund`) who did not ask for it, did not book the visit and is not
          *     its patient or guardian. It records that the clinic gave the money back: the platform moves none. What is due at the clinic rises by
-         *     the amount. Needs an `Idempotency-Key`.
+         *     the amount, except for `OVERCHARGED` and `SERVICE_NOT_GIVEN`, where the money was never owed. Needs an `Idempotency-Key`.
          */
         post: operations["clinicRefunds.approve"];
         delete?: never;
@@ -5170,6 +5170,7 @@ export interface components {
             /**
              * @description Sent only where the clinic recorded money given back from what was paid there: the amount, in minor units. `paid_at_clinic`
              *     is what remains paid, without it.
+             *     It is due again, except where the reason was that it was never owed (overcharged, service not given).
              */
             returned_at_clinic?: {
                 amount: number;
@@ -5328,7 +5329,8 @@ export interface components {
             }[];
             /**
              * @description Money the clinic gave back from what was paid at its desk, or is asked to (booking fees increment 14), oldest first; absent
-             *     when there is none and for the doctor. The patient's side sees approved ones only.
+             *     when there is none and for the doctor. The patient's side sees approved ones only. `allowed_actions` is sent to the clinic's
+             *     members only: what the caller may do with that row now (`withdraw` for whoever asked), empty once decided.
              */
             desk_refunds?: {
                 id: string;
@@ -5343,6 +5345,7 @@ export interface components {
                 status: "REQUESTED" | "APPROVED" | "REJECTED";
                 requested_at: string;
                 decided_at: string | null;
+                allowed_actions?: ("approve" | "reject" | "withdraw")[];
             }[];
             /**
              * @description The lawful discount of the completed visit, absent when there is none and for the doctor. Its amount is
@@ -5425,6 +5428,7 @@ export interface components {
             /**
              * @description Sent only where the clinic recorded money given back from what was paid there: the amount, in minor units. `paid_at_clinic`
              *     is what remains paid, without it.
+             *     It is due again, except where the reason was that it was never owed (overcharged, service not given).
              */
             returned_at_clinic?: {
                 amount: number;
@@ -6101,13 +6105,14 @@ export interface components {
              */
             missing_group: "NOT_RECORDED" | "NO_CONSENT" | "NOT_COMPLETED" | null;
             /**
-             * @description Only on `view=balance_due`, in minor units: what the accepted terms leave for the clinic, what it has recorded as paid, the
-             *     lawful discount where there is one, and the rest.
+             * @description Only on `view=balance_due`, in minor units: what the accepted terms leave for the clinic, what it has recorded as paid (less
+             *     what was given back), the lawful discount where there is one, what was given back as never owed (`not_owed`), and the rest.
              */
             desk?: {
                 amount_due: number;
                 amount_collected: number;
                 discounted?: number;
+                not_owed?: number;
                 balance: number;
             };
             payment: components["schemas"]["ClinicPaymentResource"] | null;
