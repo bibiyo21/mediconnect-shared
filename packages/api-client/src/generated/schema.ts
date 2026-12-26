@@ -1407,7 +1407,9 @@ export interface paths {
         /**
          * Cancel an appointment
          * @description Needs an `Idempotency-Key`. Records `refund_eligibility` from the rules in force at booking; a patient cancel before the start of an
-         *     appointment flagged `needs_rescheduling` is `FULL` even after the free-cancel window. `409 INVALID_STATE_TRANSITION` for an
+         *     appointment flagged `needs_rescheduling` is `FULL` even after the free-cancel window. After the window, a booking whose accepted
+         *     terms carry refund rules keeps the reservation fee and asks to refund the rest (`PARTIAL`); what the clinic or doctor cancels
+         *     asks to refund everything. `409 INVALID_STATE_TRANSITION` for an
          *     appointment that can no longer be cancelled; a patient cannot cancel once it has started or they are checked in (reason_code
          *     `patient_cancel_closed`). Send `expected_refund_eligibility` and `expected_refund_by_itself` to cancel only if the outcome is still the one shown; otherwise
          *     reason_code `refund_changed` and nothing changes: read the appointment again, show the new outcome, and retry with a new key.
@@ -1646,7 +1648,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record a no-show (clinic or doctor), only after the late grace period. Not yet for an online visit (409 reason_code `join_not_proven`). Needs an `Idempotency-Key` */
+        /**
+         * Record a no-show (clinic or doctor), only after the late grace period of the booking. Where its accepted terms return money for a
+         *     missed visit, a refund request (`PATIENT_NO_SHOW`) is opened for Finance. Not yet for an online visit (409 reason_code
+         *     `join_not_proven`). Needs an `Idempotency-Key`
+         */
         post: operations["appointments.noShow"];
         delete?: never;
         options?: never;
@@ -5046,7 +5052,7 @@ export interface components {
             pay_blocked_reason?: "not_the_payer" | "online_payment_unavailable" | "not_awaiting_payment" | "hold_expired" | "approval_time_passed" | "payment_under_review";
             /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
-             *     `free_cancel_until_if_accepted` is null for a free appointment and one paid at the clinic; a past value means no free cancel at the new time (also when the
+             *     `free_cancel_until_if_accepted` is null for a free appointment, one paid at the clinic and one whose reservation fee is never returned; a past value means no free cancel at the new time (also when the
              *     current free-cancel cutoff has already passed: accepting does not reopen it). Judged at the time of this read.
              */
             reschedule_proposal: {
@@ -5060,12 +5066,12 @@ export interface components {
             } | null;
             /**
              * @description Single read (GET) only, absent on write answers. What cancelling now would give the patient or guardian; null for everyone
-             *     else and when `cancel` is not in `allowed_actions`. `refund_eligibility` is the policy entitlement (this patient preview is only
-             *     FULL or NONE), null when there is nothing to refund (free or unpaid). Word a refund only from `refund_request_amount`: what the
+             *     else and when `cancel` is not in `allowed_actions`. `refund_eligibility` is the policy entitlement (FULL, NONE, or PARTIAL where
+             *     the accepted terms keep the reservation fee and return the rest), null when there is nothing to refund (free or unpaid). Word a refund only from `refund_request_amount`: what the
              *     cancel would ask staff to refund from captured money, null when it would ask for nothing (also possible with FULL); staff still
              *     decide it, no money moves by itself. `free_cancel_until` is when the answer changes: free up to and including the free-cancel
-             *     cutoff (past once NONE), or before the start while the appointment is flagged `needs_rescheduling`. Judged at the time of this
-             *     read: send `expected_refund_eligibility` with the cancel.
+             *     cutoff (past once it has passed), or the start while the appointment is flagged `needs_rescheduling` or when nothing is ever
+             *     kept; null when there is nothing to refund or the reservation fee is never returned. Judged at the time of this read: send `expected_refund_eligibility` with the cancel.
              *     `refund_by_itself` is sent only while the booking waits for the clinic and money was paid online: cancelling now returns
              *     it all without anyone deciding, and no staff decision is needed. Send `expected_refund_by_itself` with the cancel, true
              *     when it was shown, so an approval in the meantime cancels nothing.
@@ -6726,11 +6732,33 @@ export interface components {
             /** @enum {string} */
             approval_mode: "AUTO" | "MANUAL";
             cancellation: {
-                /** @constant */
-                rule: "DEADLINE";
+                /** @enum {string} */
+                rule: "FREE" | "DEADLINE" | "NON_REFUNDABLE";
                 free_cancellation_hours: number;
-                /** @description The last moment of a free cancel for this time. */
-                free_cancel_until: string;
+                /**
+                 * @description The last moment of a free cancel for this time (the start itself under `FREE`). Null when the reservation fee is never
+                 *     returned to a patient who cancels (`NON_REFUNDABLE`).
+                 */
+                free_cancel_until: string | null;
+                /**
+                 * @description What a patient who cancels after that does not get back; all other money paid online is returned. 0: nothing is kept.
+                 *     A cancel by the clinic or doctor, a declined booking and one they did not answer in time return everything.
+                 */
+                kept_after_deadline: {
+                    amount: number;
+                    currency: string;
+                };
+            };
+            no_show: {
+                /** @description Minutes after the start before the visit can be recorded as missed. */
+                late_grace_minutes: number;
+                /** @description The share of the reservation fee a missed visit gets back. */
+                refund_percent: number;
+                /** @description What a missed visit does not get back of the money paid online. */
+                kept: {
+                    amount: number;
+                    currency: string;
+                };
             };
             hold_expires_at: string;
         };
@@ -7551,7 +7579,7 @@ export interface components {
              * @enum {string|null}
              */
             method?: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER" | null;
-            /** @description The clinic's own slip or transaction number. No names or health details. */
+            /** @description The clinic's own slip or transaction number, with a digit and no two words side by side. No names or health details. */
             reference?: string | null;
         };
         /** RefreshRequest */
@@ -7586,7 +7614,7 @@ export interface components {
             /** @description The booking's doctor-cancel percentage the refund applies (a doctor cancellation only); null otherwise. */
             refund_percent: number | null;
             /** @enum {string} */
-            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "PAYMENT_CANCELLED_BY_PAYER" | "BOOKING_NOT_APPROVED" | "SERVICE_ISSUE" | "ADMIN";
+            reason_code: "PATIENT_CANCELLATION" | "DOCTOR_CANCELLATION" | "PATIENT_NO_SHOW" | "LATE_PAYMENT_SLOT_LOST" | "CAPTURE_ON_CANCELLED_BOOKING" | "PAYMENT_CANCELLED_BY_PAYER" | "BOOKING_NOT_APPROVED" | "SERVICE_ISSUE" | "ADMIN";
             /**
              * @description Why a payment was set aside for Finance; null for every other refund.
              * @enum {string|null}
@@ -7623,6 +7651,17 @@ export interface components {
             } | null;
             /** @description How many submissions the provider still has on their way. Above 0, wait: do not settle anything outside the system yet. */
             returns_on_their_way: number;
+            /** @description The reservation fee waived on this booking: by the clinic's follow-up rule or by a clinic manager; null when none was. */
+            fee_waiver: {
+                /** @enum {string} */
+                source: "POLICY" | "STAFF";
+                /** @enum {string} */
+                reason_code: "FOLLOW_UP" | "FOLLOW_UP_VISIT" | "ONLINE_PAYMENT_NOT_POSSIBLE" | "CLINIC_ERROR" | "GOODWILL" | "OTHER";
+                amount_waived: {
+                    amount: number;
+                    currency: string;
+                };
+            } | null;
             /** @description Codes and times of the cancelled booking; null when the booking is not cancelled. */
             cancellation: {
                 /** @enum {string|null} */
@@ -22616,7 +22655,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description INVALID_STATE_TRANSITION (reason_code not_awaiting_payment, hold_expired, payment_in_progress or payment_under_review), or CONCURRENT_MODIFICATION (retry with the same key: it is released). A repeat of an old key replays its stored answer, also a payment that was cancelled since (its link is dead): use a new key for a new payment. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description INVALID_STATE_TRANSITION (reason_code not_awaiting_payment, hold_expired, approval_time_passed, payment_in_progress or payment_under_review), or CONCURRENT_MODIFICATION (retry with the same key: it is released). A repeat of an old key replays its stored answer, also a payment that was cancelled since (its link is dead): use a new key for a new payment. ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
