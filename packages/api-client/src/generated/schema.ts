@@ -1395,6 +1395,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments/{id}/payment-acknowledgement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the payment acknowledgement of a visit
+         * @description For the patient or guardian and the clinic's staff at the visit's location; 404 while the clinic booking settings are off. It lists
+         *     what was paid online and at the clinic, a lawful discount and money given back, under a number that stays the same. It is not an
+         *     official receipt. 409 `nothing_paid` before anything was paid.
+         */
+        get: operations["appointments.paymentAcknowledgement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/appointments/{id}/cancel": {
         parameters: {
             query?: never;
@@ -1860,6 +1882,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments/{id}/lawful-discount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the lawful discount of a completed self-pay visit
+         * @description Clinic managers and clinic staff of the visit's location only, never for a visit they booked or their own or a dependant's. Behind
+         *     the clinic booking settings (404 while off). The amount is what staff worked out, never above what is still due: the server
+         *     calculates no legal percentage. `id_checked` confirms that staff saw the ID; no ID number, name or health detail is asked or kept.
+         *     It is not a payment. One live discount a visit: a second is 409 `already_recorded` until Finance voids the first. Needs an
+         *     `Idempotency-Key`.
+         */
+        post: operations["clinicDiscounts.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clinic-discounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List lawful discounts, live and voided, newest first
+         * @description `payments.view` at global scope, or a clinic manager for their own locations.
+         */
+        get: operations["clinicDiscounts.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clinic-discounts/{id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Void a wrong lawful discount
+         * @description Finance, with a fresh step-up, a `reason` and an `Idempotency-Key`. Not for your clinic or your own visit. What is due at the clinic
+         *     rises again.
+         */
+        post: operations["clinicDiscounts.void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clinics/{clinicId}/doctor-assignments": {
         parameters: {
             query?: never;
@@ -2150,6 +2237,10 @@ export interface paths {
          *     record a visit, and platform commission on the collected amount is added to what the clinic owes. A self-pay visit with accepted
          *     terms (while clinic booking settings are on): `method` is required, part-payments are allowed up to what is still due
          *     (`due_at_clinic` on the appointment), and no commission is charged. Nothing is collected now.
+         *
+         *     A self-pay record should send `expected_balance`, the `due_at_clinic` its form showed: when that rest has changed meanwhile the
+         *     answer is 409 `balance_changed` and nothing is written. Without it any amount up to what is still due is recorded, so two people can
+         *     record the same money as two part-payments. Ignored for an HMO visit.
          */
         post: operations["clinicPayments.store"];
         delete?: never;
@@ -2173,6 +2264,90 @@ export interface paths {
          *     clinic may then record the visit again.
          */
         post: operations["clinicPayments.void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/{id}/desk-refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for money of a desk payment to be given back
+         * @description Clinic managers and clinic staff of the visit's location only, never for a visit they booked or their own or a dependant's; 404
+         *     while the clinic booking settings are off. No more than that record collected, less what is already given back or waiting. It takes a
+         *     second person's approval, and changes no figure until then. Needs an `Idempotency-Key`.
+         */
+        post: operations["clinicRefunds.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic-refunds/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a desk refund
+         * @description A clinic manager of the visit's location (`payments.approve_clinic_refund`) who did not ask for it, did not book the visit and is not
+         *     its patient or guardian. It records that the clinic gave the money back: the platform moves none. What is due at the clinic rises by
+         *     the amount. Needs an `Idempotency-Key`.
+         */
+        post: operations["clinicRefunds.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic-refunds/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject or withdraw a desk refund that waits
+         * @description Whoever may approve it, or whoever asked for it. Needs an `Idempotency-Key`.
+         */
+        post: operations["clinicRefunds.reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clinic-refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List desk refunds, newest first
+         * @description `payments.view` at global scope, or a clinic manager for their own locations.
+         */
+        get: operations["clinicRefunds.index"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4985,6 +5160,22 @@ export interface components {
                 currency: string;
             };
             /**
+             * @description Sent only where a lawful discount (senior citizen, person with disability) was recorded for the completed visit: the amount
+             *     taken off what is due at the clinic, in minor units. It is not money paid.
+             */
+            discounted_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only where the clinic recorded money given back from what was paid there: the amount, in minor units. `paid_at_clinic`
+             *     is what remains paid, without it.
+             */
+            returned_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
              * @description Sent only for a booking with accepted terms that pays online, its reservation fee or everything: the money received for the visit and not returned, in minor
              *     units. Money still to be returned after a cancellation is counted until it has gone back. Null for a caller without
              *     `payments.view` on this appointment.
@@ -5042,7 +5233,12 @@ export interface components {
                 reason: string | null;
                 occurred_at: string;
             }[];
-            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "approve" | "decline" | "waive_fee")[];
+            allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "record_lawful_discount" | "request_desk_refund" | "approve_desk_refund" | "reject_desk_refund" | "approve" | "decline" | "waive_fee")[];
+            /**
+             * @description Sent, as true, only to a clinic or doctor caller whose `cancel` would be taken as the patient's own: the visit is theirs or
+             *     that of someone they act for. The patient's reasons and refund rules apply, and the clinic's reasons are refused.
+             */
+            cancels_as_patient?: boolean;
             /**
              * @description Why `pay` is not in `allowed_actions`, sent only while the appointment is PENDING_PAYMENT: the refusal `POST /payments`
              *     would give this caller now. `not_the_payer`: only the patient or guardian pays. `online_payment_unavailable`: no online
@@ -5053,7 +5249,9 @@ export interface components {
             /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
              *     `free_cancel_until_if_accepted` is null for a free appointment, one paid at the clinic and one whose reservation fee is never returned; a past value means no free cancel at the new time (also when the
-             *     current free-cancel cutoff has already passed: accepting does not reopen it). Judged at the time of this read.
+             *     current free-cancel cutoff has already passed: accepting does not reopen it). Where nothing is ever kept it is the new start. Judged at the time of this read. `kept_if_accepted` is what a late cancel would keep, after accepting, of the money paid online, in minor units; 0 where nothing is
+             *     kept. Not sent where the accepted terms say nothing about it, for HMO, free and pay-at-clinic visits, or to a caller without
+             *     `payments.view` on this appointment.
              */
             reschedule_proposal: {
                 id: string;
@@ -5063,6 +5261,10 @@ export interface components {
                 ends_at: string;
                 expires_at: string;
                 free_cancel_until_if_accepted: string | null;
+                kept_if_accepted?: {
+                    amount: number;
+                    currency: string;
+                };
             } | null;
             /**
              * @description Single read (GET) only, absent on write answers. What cancelling now would give the patient or guardian; null for everyone
@@ -5124,6 +5326,36 @@ export interface components {
                 reference?: string | null;
                 recorded_at: string;
             }[];
+            /**
+             * @description Money the clinic gave back from what was paid at its desk, or is asked to (booking fees increment 14), oldest first; absent
+             *     when there is none and for the doctor. The patient's side sees approved ones only.
+             */
+            desk_refunds?: {
+                id: string;
+                clinic_payment_id: string;
+                amount: number;
+                currency: string;
+                /** @enum {string} */
+                method: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER";
+                /** @enum {string} */
+                reason: "OVERCHARGED" | "PAID_TWICE" | "LAWFUL_DISCOUNT" | "SERVICE_NOT_GIVEN" | "OTHER";
+                /** @enum {string} */
+                status: "REQUESTED" | "APPROVED" | "REJECTED";
+                requested_at: string;
+                decided_at: string | null;
+            }[];
+            /**
+             * @description The lawful discount of the completed visit, absent when there is none and for the doctor. Its amount is
+             *     `discounted_at_clinic`, which everyone on the visit sees.
+             */
+            lawful_discount?: {
+                id: string;
+                /** @enum {string} */
+                kind: "SENIOR_CITIZEN" | "PWD";
+                amount: number;
+                currency: string;
+                recorded_at: string;
+            };
             /** @description The service mode this booking is for; a move must offer a time of the same mode. */
             doctor_service_mode_id: string;
         };
@@ -5179,6 +5411,22 @@ export interface components {
              *     units, as the clinic states it.
              */
             paid_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only where a lawful discount (senior citizen, person with disability) was recorded for the completed visit: the amount
+             *     taken off what is due at the clinic, in minor units. It is not money paid.
+             */
+            discounted_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only where the clinic recorded money given back from what was paid there: the amount, in minor units. `paid_at_clinic`
+             *     is what remains paid, without it.
+             */
+            returned_at_clinic?: {
                 amount: number;
                 currency: string;
             };
@@ -5852,13 +6100,49 @@ export interface components {
              * @enum {string|null}
              */
             missing_group: "NOT_RECORDED" | "NO_CONSENT" | "NOT_COMPLETED" | null;
-            /** @description Only on `view=balance_due`, in minor units: what the accepted terms leave for the clinic, what it has recorded, and the rest. */
+            /**
+             * @description Only on `view=balance_due`, in minor units: what the accepted terms leave for the clinic, what it has recorded as paid, the
+             *     lawful discount where there is one, and the rest.
+             */
             desk?: {
                 amount_due: number;
                 amount_collected: number;
+                discounted?: number;
                 balance: number;
             };
             payment: components["schemas"]["ClinicPaymentResource"] | null;
+        };
+        /** ClinicRefundResource */
+        ClinicRefundResource: {
+            id: string;
+            appointment_id: string;
+            clinic_payment_id: string;
+            amount: number;
+            currency: string;
+            /** @enum {string} */
+            method: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER";
+            /** @enum {string} */
+            reason: "OVERCHARGED" | "PAID_TWICE" | "LAWFUL_DISCOUNT" | "SERVICE_NOT_GIVEN" | "OTHER";
+            /** @enum {string} */
+            status: "REQUESTED" | "APPROVED" | "REJECTED";
+            requested_at: string;
+            decided_at: string | null;
+        };
+        /** ClinicRefundRowResource */
+        ClinicRefundRowResource: {
+            appointment_id: string;
+            reference_code: string;
+            clinic: {
+                id: string;
+                name: string;
+            };
+            location: {
+                id: string;
+                name: string;
+            };
+            starts_at: string;
+            timezone: string;
+            refund: components["schemas"]["ClinicRefundResource"];
         };
         /** ClinicSearchResultResource */
         ClinicSearchResultResource: {
@@ -6544,7 +6828,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "update_required" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "already_waived" | "appointment_started" | "nothing_to_waive" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "update_required" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "already_waived" | "appointment_started" | "nothing_to_waive" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "balance_changed" | "no_desk_balance" | "not_self_pay" | "nothing_to_return" | "has_refunds" | "already_decided" | "same_person" | "nothing_paid" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
             request_id: string | null;
         };
         /**
@@ -6799,6 +7083,35 @@ export interface components {
             } | null;
             /** @description True when the range reaches closing time: joining then needs `acknowledge_late_risk` (E1). */
             requires_late_risk_acknowledgement: boolean;
+        };
+        /** LawfulDiscountResource */
+        LawfulDiscountResource: {
+            id: string;
+            appointment_id: string;
+            /** @enum {string} */
+            kind: "SENIOR_CITIZEN" | "PWD";
+            amount: number;
+            currency: string;
+            recorded_at: string;
+            voided_at: string | null;
+            /** @enum {string|null} */
+            void_reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "OTHER" | null;
+        };
+        /** LawfulDiscountRowResource */
+        LawfulDiscountRowResource: {
+            appointment_id: string;
+            reference_code: string;
+            clinic: {
+                id: string;
+                name: string;
+            };
+            location: {
+                id: string;
+                name: string;
+            };
+            starts_at: string;
+            timezone: string;
+            discount: components["schemas"]["LawfulDiscountResource"];
         };
         /** LoginRequest */
         LoginRequest: {
@@ -7118,6 +7431,13 @@ export interface components {
                     commission_owed: number | null;
                     commission_owed_formatted: string | null;
                 }[];
+                /** @description Money clinics gave back of what was paid at their desks, approved in the period; `clinic_payments.collected` still includes it. The key is absent where there is none. */
+                clinic_refunds?: {
+                    currency: string;
+                    count: number;
+                    amount: number;
+                    formatted: string;
+                }[];
             } | null;
         };
         /**
@@ -7126,6 +7446,53 @@ export interface components {
          * @enum {string}
          */
         PayerType: "SELF_PAY" | "HMO";
+        /** PaymentAcknowledgementResource */
+        PaymentAcknowledgementResource: {
+            /** @description The same for every read of this visit. */
+            number: string;
+            official_receipt: boolean;
+            /** @constant */
+            notice: "This is an acknowledgement of payment. It is not an official receipt.";
+            appointment_id: string;
+            clinic: {
+                name: string;
+            } | null;
+            location: {
+                name: string;
+            } | null;
+            service: {
+                name: string;
+            } | null;
+            visit_starts_at: string;
+            timezone: string;
+            currency: string;
+            payments: {
+                /** @enum {string} */
+                channel: "ONLINE" | "CLINIC";
+                amount: number;
+                method: string | null;
+                paid_at: string;
+            }[];
+            discounts: {
+                /** @enum {string} */
+                kind: "SENIOR_CITIZEN" | "PWD";
+                amount: number;
+                recorded_at: string;
+            }[];
+            given_back: {
+                /** @enum {string} */
+                channel: "ONLINE" | "CLINIC";
+                amount: number;
+                method: string | null;
+                at: string;
+            }[];
+            /** @description Paid less given back. */
+            total_paid: number;
+            total_discounted: number;
+            total_given_back: number;
+            /** @description What is still to be paid at the clinic; null where the booking has no accepted terms that say it. */
+            due_at_clinic: number | null;
+        };
         /**
          * PaymentMethod
          * @enum {string}
@@ -7574,6 +7941,8 @@ export interface components {
              * @enum {string|null}
              */
             shortfall_reason?: "LEGAL_DISCOUNT" | "CLINIC_DISCOUNT" | "PARTIAL_PAYMENT" | "NOT_COLLECTED" | null;
+            /** @description The rest the form showed (`due_at_clinic` of the visit), for a self-pay visit: with another rest by now nothing is written. */
+            expected_balance?: number | null;
             /**
              * @description Required for a self-pay visit.
              * @enum {string|null}
@@ -7581,6 +7950,20 @@ export interface components {
             method?: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER" | null;
             /** @description The clinic's own slip or transaction number, with a digit and no two words side by side. No names or health details. */
             reference?: string | null;
+        };
+        /**
+         * RecordLawfulDiscountRequest
+         * @description Which lawful discount and how much, in minor units. Nothing that identifies the ID or says anything about the patient's health.
+         */
+        RecordLawfulDiscountRequest: {
+            /** @enum {string} */
+            kind: "SENIOR_CITIZEN" | "PWD";
+            amount: number;
+            /**
+             * @description Staff confirm that they saw the ID.
+             * @enum {unknown}
+             */
+            id_checked: "yes" | "on" | "1" | 1 | "true" | true;
         };
         /** RefreshRequest */
         RefreshRequest: {
@@ -7830,6 +8213,19 @@ export interface components {
             email?: string | null;
             mobile?: string | null;
             current_password: string;
+        };
+        /**
+         * RequestDeskRefundRequest
+         * @description Which desk record, how much in minor units, how it is handed back and a reason code: no free text.
+         */
+        RequestDeskRefundRequest: {
+            /** Format: uuid */
+            clinic_payment_id: string;
+            amount: number;
+            /** @enum {string} */
+            method: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER";
+            /** @enum {string} */
+            reason: "OVERCHARGED" | "PAID_TWICE" | "LAWFUL_DISCOUNT" | "SERVICE_NOT_GIVEN" | "OTHER";
         };
         /** RequestOtpRequest */
         RequestOtpRequest: {
@@ -8673,6 +9069,14 @@ export interface components {
         VoidClinicPaymentRequest: {
             /** @enum {string} */
             reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "CLINIC_REFUNDED" | "OTHER";
+        };
+        /**
+         * VoidLawfulDiscountRequest
+         * @description A reason code only: no free text reaches the record.
+         */
+        VoidLawfulDiscountRequest: {
+            /** @enum {string} */
+            reason: "WRONG_AMOUNT" | "WRONG_VISIT" | "OTHER";
         };
         /**
          * WaiveFeeRequest
@@ -14845,6 +15249,81 @@ export interface operations {
             };
         };
     };
+    "appointments.paymentAcknowledgement": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["PaymentAcknowledgementResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description An error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Error overview.
+                         * @example
+                         */
+                        message: string;
+                    };
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "appointments.cancel": {
         parameters: {
             query?: never;
@@ -16751,6 +17230,219 @@ export interface operations {
             };
         };
     };
+    "clinicDiscounts.store": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordLawfulDiscountRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["LawfulDiscountResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicDiscounts.index": {
+        parameters: {
+            query?: {
+                clinic_id?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["LawfulDiscountRowResource"][];
+                        meta: {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicDiscounts.void": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidLawfulDiscountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["LawfulDiscountResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
     "clinicDoctorAssignments.index": {
         parameters: {
             query?: never;
@@ -17730,6 +18422,276 @@ export interface operations {
                 };
             };
             /** @description INVALID_STATE_TRANSITION (reason_code already_voided), or CONCURRENT_MODIFICATION (retry with the same key: it is released). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicRefunds.store": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestDeskRefundRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicRefundResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description FORBIDDEN: the caller lacks the permission, or may see the appointment but not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: no such appointment, or the caller has no standing at it (its existence is not revealed). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicRefunds.approve": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicRefundResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicRefunds.reject": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+                /** @description A new UUID or ULID for each distinct request; the same one when retrying it. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicRefundResource"];
+                        meta: Record<string, never>;
+                        message: null;
+                    };
+                };
+            };
+            /** @description BAD_REQUEST: the Idempotency-Key header (a UUID or ULID) is missing. Reuse a key only to retry the same request; any 4xx answer is replayed for 48 hours. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    "clinicRefunds.index": {
+        parameters: {
+            query?: {
+                status?: "REQUESTED" | "APPROVED" | "REJECTED";
+                clinic_id?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description Optional safety check, never a credential: the id of the account the client believes is signed in. A different one is refused with 409 ACCOUNT_CHANGED and nothing is read or written. */
+                "X-Account-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["ClinicRefundRowResource"][];
+                        meta: {
+                            page: number;
+                            per_page: number;
+                            total: number;
+                            last_page: number;
+                        };
+                        message: null;
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            403: components["responses"]["AuthorizationException"];
+            /** @description ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
