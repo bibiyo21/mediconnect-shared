@@ -215,9 +215,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List clinic payments, or the HMO visits still to record
+         * List clinic payments, or the visits still to record or collect
          * @description `payments.view` at global scope, or a clinic manager for their own locations. `view=recorded` (default) and `voided` show records,
-         *     newest first; `missing` shows self-pay HMO visits without a live record, oldest first, grouped by `missing_group`.
+         *     newest first; `missing` shows self-pay HMO visits without a live record, oldest first, grouped by `missing_group`; `balance_due`
+         *     shows completed self-pay visits with money still to collect at the clinic, oldest first (empty while clinic booking settings are off).
          */
         get: operations["adminClinicPayments.index"];
         put?: never;
@@ -1334,7 +1335,8 @@ export interface paths {
         /**
          * Book an appointment from your hold
          * @description Needs an `Idempotency-Key`. With `accepted_terms`, `409 INVALID_STATE_TRANSITION` with reason_code `terms_changed` when the terms are
-         *     no longer those, and nothing is booked: read them again and retry with a new key. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
+         *     no longer those, and nothing is booked: read them again and retry with a new key. Without `accepted_terms`, at a clinic with booking
+         *     rules of its own (while clinic booking settings are switched on): reason_code `update_required`, nothing booked and the hold kept. A priced self-pay appointment is PENDING_PAYMENT and the time stays held until `hold_expires_at`; a free
          *     one is CONFIRMED, or PENDING_CONFIRMATION until `confirm_by` when the accepted terms say `approval_mode` MANUAL; a paid one then waits for the
          *     clinic the same way once the payment is verified, and is not confirmed until the clinic approves it. An HMO appointment is CONFIRMED at once with coverage PENDING (`coverage` on the single read): the clinic checks it
          *     before or at the visit, and no answer cancels the visit. With `payment_choice` `CLINIC` (and terms that offer it) a priced self-pay
@@ -2136,9 +2138,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Record what the patient paid at the clinic for an HMO visit the HMO did not cover
-         * @description Clinic managers and clinic staff of the visit's location only. The visit must be COMPLETED and the patient must have agreed to pay.
-         *     Needs an `Idempotency-Key`. Platform commission on the collected amount is added to what the clinic owes; nothing is collected now.
+         * Record what the patient paid at the clinic
+         * @description Clinic managers and clinic staff of the visit's location only, never for a visit they booked or their own or a dependant's. The
+         *     visit must be COMPLETED. Needs an `Idempotency-Key`. An HMO visit the HMO did not cover: the patient must have agreed to pay, one
+         *     record a visit, and platform commission on the collected amount is added to what the clinic owes. A self-pay visit with accepted
+         *     terms (while clinic booking settings are on): `method` is required, part-payments are allowed up to what is still due
+         *     (`due_at_clinic` on the appointment), and no commission is charged. Nothing is collected now.
          */
         post: operations["clinicPayments.store"];
         delete?: never;
@@ -4958,9 +4963,18 @@ export interface components {
             /**
              * @description Sent only for a booking with accepted terms: what is to be collected at the clinic, in minor units; 0 where all of it is paid
              *     online. For one paid at the clinic nothing was paid online and no payment is expected: do not show it as paid or as waiting
-             *     for a payment. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
+             *     for a payment. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW). It is what is still to be collected: what the
+             *     clinic has recorded after completion is taken off, and a voided record is added back.
              */
             due_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only once the clinic has recorded a payment of a self-pay visit with accepted terms: all it has recorded, in minor
+             *     units, as the clinic states it.
+             */
+            paid_at_clinic?: {
                 amount: number;
                 currency: string;
             };
@@ -5024,6 +5038,13 @@ export interface components {
             }[];
             allowed_actions: ("pay" | "cancel" | "reschedule" | "accept_reschedule" | "decline_reschedule" | "propose_reschedule" | "withdraw_reschedule" | "check_in" | "no_show" | "complete" | "record_clinic_payment" | "approve" | "decline" | "waive_fee")[];
             /**
+             * @description Why `pay` is not in `allowed_actions`, sent only while the appointment is PENDING_PAYMENT: the refusal `POST /payments`
+             *     would give this caller now. `not_the_payer`: only the patient or guardian pays. `online_payment_unavailable`: no online
+             *     payment can be taken at the moment.
+             * @enum {string}
+             */
+            pay_blocked_reason?: "not_the_payer" | "online_payment_unavailable" | "not_awaiting_payment" | "hold_expired" | "approval_time_passed" | "payment_under_review";
+            /**
              * @description A new time the clinic or doctor proposed that still waits for the patient, else null. The appointment has not moved.
              *     `free_cancel_until_if_accepted` is null for a free appointment and one paid at the clinic; a past value means no free cancel at the new time (also when the
              *     current free-cancel cutoff has already passed: accepting does not reopen it). Judged at the time of this read.
@@ -5084,6 +5105,19 @@ export interface components {
                 currency: string;
                 recorded_at: string;
             } | null;
+            /**
+             * @description The part-payments the clinic recorded for a self-pay visit, oldest first; voided ones are left out. Absent when there is
+             *     none. `reference` goes to members of the clinic only.
+             */
+            desk_payments?: {
+                id: string;
+                amount_collected: number;
+                currency: string;
+                /** @enum {string|null} */
+                method: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER" | null;
+                reference?: string | null;
+                recorded_at: string;
+            }[];
             /** @description The service mode this booking is for; a move must offer a time of the same mode. */
             doctor_service_mode_id: string;
         };
@@ -5127,9 +5161,18 @@ export interface components {
             /**
              * @description Sent only for a booking with accepted terms: what is to be collected at the clinic, in minor units; 0 where all of it is paid
              *     online. For one paid at the clinic nothing was paid online and no payment is expected: do not show it as paid or as waiting
-             *     for a payment. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW). The platform records no desk payment of a self-pay visit yet, so a completed visit keeps the amount.
+             *     for a payment. 0 once the visit will not take place (CANCELLED, EXPIRED, NO_SHOW). It is what is still to be collected: what the
+             *     clinic has recorded after completion is taken off, and a voided record is added back.
              */
             due_at_clinic?: {
+                amount: number;
+                currency: string;
+            };
+            /**
+             * @description Sent only once the clinic has recorded a payment of a self-pay visit with accepted terms: all it has recorded, in minor
+             *     units, as the clinic states it.
+             */
+            paid_at_clinic?: {
                 amount: number;
                 currency: string;
             };
@@ -5752,6 +5795,19 @@ export interface components {
         ClinicPaymentResource: {
             id: string;
             appointment_id: string;
+            /**
+             * @description Sent for a self-pay record only; a record without it is of an HMO visit.
+             * @constant
+             */
+            kind?: "SELF_PAY";
+            /**
+             * @description How it was paid, where the clinic said so (always for a self-pay record).
+             * @enum {string}
+             */
+            method?: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER";
+            /** @description The clinic's own slip or transaction number, where it gave one. */
+            reference?: string;
+            /** @description For SELF_PAY, all that the visit leaves to pay at the clinic, not what was left before this record. */
             amount_due: number;
             amount_collected: number;
             currency: string;
@@ -5790,6 +5846,12 @@ export interface components {
              * @enum {string|null}
              */
             missing_group: "NOT_RECORDED" | "NO_CONSENT" | "NOT_COMPLETED" | null;
+            /** @description Only on `view=balance_due`, in minor units: what the accepted terms leave for the clinic, what it has recorded, and the rest. */
+            desk?: {
+                amount_due: number;
+                amount_collected: number;
+                balance: number;
+            };
             payment: components["schemas"]["ClinicPaymentResource"] | null;
         };
         /** ClinicSearchResultResource */
@@ -6476,7 +6538,7 @@ export interface components {
              * @description Optional finer reason inside the code, for example `no_assignment` or `open_session`. Absent when the code says it all.
              * @enum {string}
              */
-            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "already_waived" | "appointment_started" | "nothing_to_waive" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
+            reason_code?: "doctor_not_active" | "location_not_active" | "no_assignment" | "no_service_mode" | "clinic_closed" | "closed_holiday" | "outside_hours" | "open_session" | "not_checked_in" | "invalid_transition" | "change_in_progress" | "in_progress" | "interrupted" | "called" | "doctor_not_active" | "location_not_active" | "remote_registration_off" | "mobile_not_verified" | "doctor_unavailable" | "doctor_checked_out" | "no_walkin_hours_today" | "paused" | "closed" | "cutoff_passed" | "clinic_closed_today" | "live_entries_per_patient" | "patients_per_account_per_day" | "on_break" | "unavailable" | "checked_out" | "not_today" | "appointment" | "hold" | "no_doctor" | "other_queue" | "previous_day" | "doctor_checked_in" | "not_appointment_day" | "within_grace" | "patient_cancel_closed" | "refund_changed" | "reschedule_patient_only" | "reschedule_not_confirmed" | "reschedule_started" | "reschedule_window_closed" | "reschedule_other_patient" | "reschedule_other_service" | "reschedule_price_differs" | "terms_changed" | "update_required" | "not_waiting_approval" | "approval_deadline_passed" | "reschedule_needs_approval" | "reschedule_terms_changed" | "already_waived" | "appointment_started" | "nothing_to_waive" | "appointment_status_changed" | "not_completable" | "end_consultation" | "too_early" | "join_not_proven" | "proposal_open" | "proposal_closed" | "proposal_provider_only" | "not_awaiting_payment" | "hold_expired" | "payment_in_progress" | "not_self_pay_at_clinic" | "consent_missing" | "visit_not_completed" | "nothing_to_pay" | "already_recorded" | "already_voided" | "coverage_already_decided" | "coverage_closed" | "coverage_not_failed" | "fee_changed" | "membership_in_use" | "membership_retired" | "membership_not_valid_on_date" | "membership_pending_organization" | "hmo_not_accepted" | "clinic_not_accredited" | "loa_reference_required" | "import_closed" | "nothing_to_decide" | "record_invalid" | "organization_changed" | "review_incomplete" | "import_stale" | "import_outdated" | "import_date_differs" | "not_found" | "busy" | "visit_moved" | "expected_starts_at_required" | "conflict_of_interest" | "hmo_not_on_register" | "hmo_not_verified" | "hmo_merged" | "invalid_name" | "invalid_period" | "plan_not_found" | "plan_code_conflict" | "membership_not_found" | "membership_exists" | "membership_limit" | "principal_not_found" | "relationship_required" | "submission_not_found" | "submission_already_decided" | "open_submission_limit" | "daily_submission_limit" | "matches_existing_hmo" | "source_required" | "alias_conflict" | "alias_names_another_hmo" | "duplicate_already_reviewed" | "same_hmo" | "destination_not_found" | "destination_not_active" | "destination_not_verified" | "destination_not_on_register" | "source_already_merged" | "version_required" | "file_too_large" | "malware_detected" | "scanner_unavailable" | "doctor_not_verified" | "not_assigned" | "acceptance_exists" | "acceptance_closed" | "acceptance_already_decided" | "open_acceptance_limit" | "daily_acceptance_limit" | "accreditation_exists" | "accreditation_closed" | "accreditation_already_decided" | "open_accreditation_limit" | "daily_accreditation_limit" | "documents_required" | "document_limit" | "document_not_available";
             request_id: string | null;
         };
         /**
@@ -7474,7 +7536,8 @@ export interface components {
         };
         /**
          * RecordClinicPaymentRequest
-         * @description What the clinic collected, in minor units. The amount due is the fee fixed at booking, read on the server.
+         * @description What the clinic collected, in minor units. The amount due is read on the server: the fee fixed at booking for an HMO visit, the desk
+         *     part of the accepted terms for a self-pay one.
          */
         RecordClinicPaymentRequest: {
             amount_collected: number;
@@ -7483,6 +7546,13 @@ export interface components {
              * @enum {string|null}
              */
             shortfall_reason?: "LEGAL_DISCOUNT" | "CLINIC_DISCOUNT" | "PARTIAL_PAYMENT" | "NOT_COLLECTED" | null;
+            /**
+             * @description Required for a self-pay visit.
+             * @enum {string|null}
+             */
+            method?: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER" | null;
+            /** @description The clinic's own slip or transaction number. No names or health details. */
+            reference?: string | null;
         };
         /** RefreshRequest */
         RefreshRequest: {
@@ -9762,8 +9832,11 @@ export interface operations {
     "adminClinicPayments.index": {
         parameters: {
             query?: {
-                /** @description `recorded` (default): live records, by recording date. `voided`: voided records, by void date. `missing`: visits to follow up, by visit date. */
-                view?: "recorded" | "voided" | "missing";
+                /**
+                 * @description `recorded` (default): live records, by recording date. `voided`: voided records, by void date. `missing`: visits to follow up, by visit date.
+                 *     `balance_due`: self-pay visits with money still to collect at the clinic, by visit date.
+                 */
+                view?: "recorded" | "voided" | "missing" | "balance_due";
                 clinic_id?: string;
                 /** @description First day of the period, an Asia/Manila calendar day, included. */
                 from?: string;
@@ -14572,7 +14645,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description SLOT_UNAVAILABLE: the hold ended or was already used, or the time was taken or changed. INVALID_STATE_TRANSITION (reason_code terms_changed: the accepted terms are no longer in force; nothing was booked). CONCURRENT_MODIFICATION: the time was busy (retry with the same key: it is released). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
+            /** @description SLOT_UNAVAILABLE: the hold ended or was already used, or the time was taken or changed. INVALID_STATE_TRANSITION (reason_code terms_changed: the accepted terms are no longer in force; or update_required: the clinic has booking rules of its own and no accepted_terms was sent; nothing was booked). CONCURRENT_MODIFICATION: the time was busy (retry with the same key: it is released). ACCOUNT_CHANGED: X-Account-Id names another account than the signed-in one; nothing was read or written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17514,7 +17587,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["AuthenticationException"];
-            /** @description FORBIDDEN: the caller can see the visit but may not record payments at its location (no global role may), or (reason_code conflict_of_interest) is the patient or guardian. */
+            /** @description FORBIDDEN: the caller can see the visit but may not record payments at its location (no global role may), or (reason_code conflict_of_interest) is the patient or guardian, or made the booking. */
             403: {
                 headers: {
                     [name: string]: unknown;
